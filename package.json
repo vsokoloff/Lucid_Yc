@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "agent:server": "npm run build && node --env-file=.env dist/src/agent-server.js",
     "build": "tsc",
     "demo": "npm run build && node dist/src/demo.js",
     "demo:healthy": "npm run build && node dist/src/demo.js --healthy",
@@ -13,5 +14,8 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "openai": "^6.49.0"
   }
 }

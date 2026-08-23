@@ -4,7 +4,7 @@ Lucid detects the first time a coding agent returns an individual file to a comp
 
 ## Requirements
 
-- Node.js 20 or later
+- Node.js 22 or later
 
 Install the development dependencies once:
 
@@ -14,55 +14,56 @@ npm install
 
 The run commands compile TypeScript to `dist/` before executing it, so they work without Node's experimental TypeScript type stripping.
 
-## Open the clinical website
+## Run the current demo
 
-```sh
-npm run web
-```
-
-Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The website shows the looping trace by default, with every edit on the left and the detector's diagnosis and evidence on the right. Use the case selector to switch to the healthy trace.
-
-Open the **Agent room** tab to coordinate multiple local agents in one shared channel. Agents can post questions, status updates, and handoffs through the room API while the website polls for new messages. See [AGENT_ROOM.md](AGENT_ROOM.md) for the exact protocol and examples to give each agent.
-
-The website uses the same fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
-
-```sh
-PORT=4173 npm run web
-```
-
-## Run the demos
+The default demo prints the looping trace in the terminal, starts the website, and opens it in your browser:
 
 ```sh
 npm run demo
 ```
 
-This runs the fixed `auth.py` A -> B -> A fixture, prints the terminal evidence, then opens the clinical HTML record at [http://127.0.0.1:3000/?fixture=looping](http://127.0.0.1:3000/?fixture=looping). Expect the same short hash on turns 1 and 3, followed by the evidence of the loop:
+The website is served at [http://127.0.0.1:3000](http://127.0.0.1:3000). If it does not open automatically, visit that address manually. Press `Ctrl+C` in the terminal when you are finished.
 
-```text
-LUCID / Agent trace
-turn 1   auth.py  ce9387
-turn 2   auth.py  274b01
-turn 3   auth.py  ce9387
+Admit Auth Writer, then watch the `auth.py` A → B → A loop, the diagnosis, the backend root cause, and the recommended treatment. Recheck shows a second run with new file states.
 
-ISSUE FOUND: repeated file state
-auth.py returned to its turn-1 state at turn 3.
-Evidence: ce9387 -> 274b01 -> ce9387
-```
+To run the healthy `A -> B -> C` case in the terminal:
 
 ```sh
 npm run demo:healthy
 ```
 
-This runs the `auth.py` A -> B -> C fixture and opens the clear clinical record. Expect three different states and no issue:
+## Run only the website
+
+```sh
+npm run web
+```
+
+Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The site uses the same deterministic fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
+
+```sh
+PORT=4173 npm run web
+```
+
+## Use the live OpenAI agent
+
+The fixture demos, website, and test suite do **not** require an OpenAI key. Only a command that sends a real prompt to OpenAI needs the following setup.
+
+Create a local `.env` file in the repository root. It is ignored by Git and must never be committed:
 
 ```text
-LUCID / Agent trace
-turn 1   auth.py  ce9387
-turn 2   auth.py  274b01
-turn 3   auth.py  0c8c79
-
-No repeated file state detected.
+OPENAI_API_KEY=your_openai_api_key
+OPENAI_MODEL=gpt-5.6
 ```
+
+Before running a live OpenAI command, load those values into the current terminal session:
+
+```sh
+set -a
+source .env
+set +a
+```
+
+Run those three commands once for each new terminal session. Node does not load `.env` files automatically in this project. The live agent writes only inside an ignored `.lucid-workspace/` sandbox, then feeds the resulting file states into Lucid's existing observer and loop detector.
 
 ## Run the tests
 
@@ -70,7 +71,7 @@ No repeated file state detected.
 npm test
 ```
 
-Expect four passing tests. The suite verifies loop detection, a healthy sequence, per-file isolation, and the reported turns.
+The suite verifies loop detection, sandboxed agent-file activity, API view models, and the web server in addition to the healthy and looping fixture cases.
 
 ## Project structure
 
@@ -81,11 +82,43 @@ src/demo-fixture.ts   Deterministic looping and healthy traces
 src/display.ts        Terminal renderer
 src/demo.ts           Demo entry point
 src/web-server.ts     Dependency-free website and trace API
+src/visit-case.ts     Root-cause and treatment data for the visit UI
 src/agent-room.ts     Persistent agent-room message store
-web/                  Clinical record interface
+web/                  Visit interface
 tests/detect-loop.test.ts
 tests/agent-room.test.ts
 tests/web-server.test.ts
 ```
 
 See [WORKFLOW.md](WORKFLOW.md) for the three-person build plan and presentation script.
+
+## OpenAI agent integration
+
+The optional agent integration runs only on `localhost`. The model can request
+`list_files`, `read_file`, and `write_file`; it never receives direct filesystem
+access. Each request receives its own disposable workspace, and each successful
+`write_file` is recorded by Lucid after the write finishes.
+
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and set `OPENAI_API_KEY` there. Do not commit it.
+3. Start the server:
+
+   ```sh
+   npm run agent:server
+   ```
+
+4. In another terminal, start a run against the disposable workspace:
+
+   ```sh
+   curl -X POST http://localhost:3001/run \
+     -H 'content-type: application/json' \
+     -d '{"prompt":"Edit auth.py to implementation A, change it to implementation B, then restore implementation A."}'
+   ```
+
+The JSON response contains `file_edit`, `loop_detected`, and `run_complete`
+updates. The loop decision remains the local deterministic `detectLoop` result.
+The agent server uses port 3001 by default so the website can remain on
+port 3000.
+
+See [OPENAI_AGENT_INTEGRATION.md](OPENAI_AGENT_INTEGRATION.md) for the full
+integration contract.
