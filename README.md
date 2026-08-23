@@ -14,52 +14,38 @@ npm install
 
 The run commands compile TypeScript to `dist/` before executing it, so they work without Node's experimental TypeScript type stripping.
 
-## Open the clinical website
+## Run the current demo
 
-```sh
-npm run web
-```
-
-Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The website shows the looping trace by default, with every edit on the left and the detector's diagnosis and evidence on the right. Use the case selector to switch to the healthy trace.
-
-The website uses the same fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
-
-```sh
-PORT=4173 npm run web
-```
-
-## Run the demos
+The default demo prints the looping trace in the terminal, starts the clinical website, and opens the looping case in your browser:
 
 ```sh
 npm run demo
 ```
 
-This runs the fixed `auth.py` A -> B -> A fixture, prints the terminal evidence, then opens the clinical HTML record at [http://127.0.0.1:3000/?fixture=looping](http://127.0.0.1:3000/?fixture=looping). Expect the same short hash on turns 1 and 3, followed by the evidence of the loop:
+The website is served at [http://127.0.0.1:3000](http://127.0.0.1:3000). If it does not open automatically, visit that address manually. Press `Ctrl+C` in the terminal when you are finished.
 
-```text
-LUCID / Agent trace
-turn 1   auth.py  ce9387
-turn 2   auth.py  274b01
-turn 3   auth.py  ce9387
+The default case shows `auth.py` returning from state B to its exact state A. The activity log marks turns 1 and 3 as the critical evidence, and the diagnosis panel explains the repeated SHA-256 hash.
 
-ISSUE FOUND: repeated file state
-auth.py returned to its turn-1 state at turn 3.
-Evidence: ce9387 -> 274b01 -> ce9387
-```
+To run the healthy `A -> B -> C` case instead:
 
 ```sh
 npm run demo:healthy
 ```
 
-This runs the `auth.py` A -> B -> C fixture and opens the clear clinical record. Expect three different states and no issue:
+It opens the healthy clinical record, which reports `No repeated file state detected.`
 
-```text
-LUCID / Agent trace
-turn 1   auth.py  ce9387
-turn 2   auth.py  274b01
-turn 3   auth.py  0c8c79
+## Run only the clinical website
 
-No repeated file state detected.
+```sh
+npm run web
+```
+
+Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The site defaults to the looping trace; use its case selector to switch to the healthy trace.
+
+The website uses the same deterministic fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
+
+```sh
+PORT=4173 npm run web
 ```
 
 ## Run the tests
@@ -68,7 +54,7 @@ No repeated file state detected.
 npm test
 ```
 
-Expect four passing tests. The suite verifies loop detection, a healthy sequence, per-file isolation, and the reported turns.
+The suite verifies loop detection, sandboxed agent-file activity, API view models, and the web server in addition to the healthy and looping fixture cases.
 
 ## Project structure
 
