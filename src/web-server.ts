@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -231,7 +231,7 @@ export function createLucidServer() {
   })
 }
 
-function configuredPort(): number {
+export function configuredPort(): number {
   const value = Number.parseInt(process.env.PORT ?? '3000', 10)
   if (!Number.isInteger(value) || value < 1 || value > 65_535) {
     throw new Error('PORT must be an integer between 1 and 65535.')
@@ -240,16 +240,46 @@ function configuredPort(): number {
   return value
 }
 
+export async function startLucidWebsite(
+  options: { port?: number; host?: string } = {},
+): Promise<{ url: string; port: number; server: Server }> {
+  const requestedPort = options.port ?? configuredPort()
+  const host = options.host ?? '127.0.0.1'
+  const server = createLucidServer()
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error) => {
+      server.off('listening', onListening)
+      reject(error)
+    }
+    const onListening = () => {
+      server.off('error', onError)
+      resolve()
+    }
+
+    server.once('error', onError)
+    server.listen(requestedPort, host, onListening)
+  })
+
+  const address = server.address()
+  if (address === null || typeof address === 'string') {
+    server.close()
+    throw new Error('Lucid website did not bind a TCP port.')
+  }
+
+  return {
+    url: `http://${host}:${address.port}`,
+    port: address.port,
+    server,
+  }
+}
+
 function isDirectRun(): boolean {
   return process.argv[1] !== undefined &&
     import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 }
 
 if (isDirectRun()) {
-  const port = configuredPort()
-  const server = createLucidServer()
-
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`Lucid clinical record: http://127.0.0.1:${port}`)
-  })
+  const { url } = await startLucidWebsite()
+  console.log(`Lucid clinical record: ${url}`)
 }

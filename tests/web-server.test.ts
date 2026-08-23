@@ -7,6 +7,7 @@ import {
   buildTraceResponse,
   parseFixtureName,
   shortHash,
+  startLucidWebsite,
 } from '../src/web-server.ts'
 
 test('builds a critical diagnosis and marks both loop endpoints', () => {
@@ -62,4 +63,27 @@ test('returns a helpful API error for an invalid fixture', () => {
     },
     },
   })
+})
+
+test('serves the clinical HTML record and looping trace', async () => {
+  const { url, server } = await startLucidWebsite({ port: 0 })
+
+  try {
+    const page = await fetch(`${url}/?fixture=looping`)
+    const html = await page.text()
+    assert.equal(page.status, 200)
+    assert.match(page.headers.get('content-type') ?? '', /text\/html/)
+    assert.match(html, /Agent trace review/)
+    assert.match(html, /<script type="module" src="\/app.js">/)
+
+    const trace = await fetch(`${url}/api/trace?fixture=looping`)
+    const body = await trace.json()
+    assert.equal(trace.status, 200)
+    assert.equal(body.fixture, 'looping')
+    assert.equal(body.diagnosis.status, 'critical')
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()))
+    })
+  }
 })

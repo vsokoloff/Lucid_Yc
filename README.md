@@ -34,7 +34,7 @@ PORT=4173 npm run web
 npm run demo
 ```
 
-This runs the fixed `auth.py` A -> B -> A fixture. Expect the same short hash on turns 1 and 3, followed by the evidence of the loop:
+This runs the fixed `auth.py` A -> B -> A fixture, prints the terminal evidence, then opens the clinical HTML record at [http://127.0.0.1:3000/?fixture=looping](http://127.0.0.1:3000/?fixture=looping). Expect the same short hash on turns 1 and 3, followed by the evidence of the loop:
 
 ```text
 LUCID / Agent trace
@@ -51,7 +51,7 @@ Evidence: ce9387 -> 274b01 -> ce9387
 npm run demo:healthy
 ```
 
-This runs the `auth.py` A -> B -> C fixture. Expect three different states and no issue:
+This runs the `auth.py` A -> B -> C fixture and opens the clear clinical record. Expect three different states and no issue:
 
 ```text
 LUCID / Agent trace
