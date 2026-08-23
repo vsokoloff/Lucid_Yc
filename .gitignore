@@ -3,4 +3,6 @@ dist/
 coverage/
 .lucid/
 .DS_Store
+lucid-hospital-brief.pdf
 .env
+.lucid-workspace/

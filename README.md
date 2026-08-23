@@ -4,7 +4,7 @@ Lucid detects the first time a coding agent returns an individual file to a comp
 
 ## Requirements
 
-- Node.js 20 or later
+- Node.js 22 or later
 
 Install the development dependencies once:
 
@@ -71,3 +71,34 @@ tests/web-server.test.ts
 ```
 
 See [WORKFLOW.md](WORKFLOW.md) for the three-person build plan and presentation script.
+
+## OpenAI agent integration
+
+The optional agent integration runs only on `localhost`. The model can request
+`list_files`, `read_file`, and `write_file`; it never receives direct filesystem
+access. Each request receives its own disposable workspace, and each successful
+`write_file` is recorded by Lucid after the write finishes.
+
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and set `OPENAI_API_KEY` there. Do not commit it.
+3. Start the server:
+
+   ```sh
+   npm run agent:server
+   ```
+
+4. In another terminal, start a run against the disposable workspace:
+
+   ```sh
+   curl -X POST http://localhost:3001/run \
+     -H 'content-type: application/json' \
+     -d '{"prompt":"Edit auth.py to implementation A, change it to implementation B, then restore implementation A."}'
+   ```
+
+The JSON response contains `file_edit`, `loop_detected`, and `run_complete`
+updates. The loop decision remains the local deterministic `detectLoop` result.
+The agent server uses port 3001 by default so the clinical website can remain on
+port 3000.
+
+See [OPENAI_AGENT_INTEGRATION.md](OPENAI_AGENT_INTEGRATION.md) for the full
+integration contract.
