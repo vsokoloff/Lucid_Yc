@@ -1,34 +1,48 @@
 import { createHash } from 'node:crypto'
 import type { FileEdit, LoopSignal } from './types.ts'
 
-const shortHash = (content: string): string =>
-  createHash('sha256').update(content).digest('hex').slice(0, 6)
+const SHORT_HASH_LENGTH = 6
+
+function shortHash(content: string): string {
+  return createHash('sha256')
+    .update(content)
+    .digest('hex')
+    .slice(0, SHORT_HASH_LENGTH)
+}
 
 /** Renders detector input and output without making any detection decisions. */
-export function printDemo(edits: FileEdit[], signal: LoopSignal | null): void {
+export function printDemo(
+  edits: FileEdit[],
+  signal: LoopSignal | null,
+): void {
+  const orderedEdits = [...edits].sort((left, right) => left.turn - right.turn)
+  const fileColumnWidth = Math.max(
+    'file'.length,
+    ...orderedEdits.map((edit) => edit.file.length),
+  )
+
   console.log('LUCID / Agent trace')
 
-  for (const edit of [...edits].sort((left, right) => left.turn - right.turn)) {
+  for (const edit of orderedEdits) {
     console.log(
-      `turn ${String(edit.turn).padEnd(2)} ${edit.file.padEnd(16)} ${shortHash(edit.content)}`,
+      `turn ${String(edit.turn).padEnd(3)} ${edit.file.padEnd(fileColumnWidth)}  ${shortHash(edit.content)}`,
     )
   }
 
-  console.log('')
+  console.log()
 
-  if (!signal) {
+  if (signal === null) {
     console.log('No repeated file state detected.')
     return
   }
 
-  const evidence = edits
+  const evidence = orderedEdits
     .filter(
       (edit) =>
         edit.file === signal.file &&
         edit.turn >= signal.firstSeenTurn &&
         edit.turn <= signal.repeatedAtTurn,
     )
-    .sort((left, right) => left.turn - right.turn)
     .map((edit) => shortHash(edit.content))
     .join(' -> ')
 
