@@ -4,3 +4,4 @@ coverage/
 .lucid/
 .DS_Store
 .env
+.lucid-workspace/
