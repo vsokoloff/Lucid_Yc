@@ -1,0 +1,11 @@
+{
+  "name": "lucid-file-state-loop-detector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node --experimental-strip-types src/demo.ts",
+    "demo:healthy": "node --experimental-strip-types src/demo.ts --healthy",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  }
+}
