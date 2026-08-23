@@ -16,7 +16,7 @@ The run commands compile TypeScript to `dist/` before executing it, so they work
 
 ## Run the current demo
 
-The default demo prints the looping trace in the terminal, starts the website, and opens it in your browser:
+The default demo prints the looping trace in the terminal, starts the clinical website, and opens the looping case in your browser:
 
 ```sh
 npm run demo
@@ -24,21 +24,25 @@ npm run demo
 
 The website is served at [http://127.0.0.1:3000](http://127.0.0.1:3000). If it does not open automatically, visit that address manually. Press `Ctrl+C` in the terminal when you are finished.
 
-Admit Auth Writer, then watch the `auth.py` A → B → A loop, the diagnosis, the backend root cause, and the recommended treatment. Recheck shows a second run with new file states.
+The default case shows `auth.py` returning from state B to its exact state A. The activity log marks turns 1 and 3 as the critical evidence, and the diagnosis panel explains the repeated SHA-256 hash.
 
-To run the healthy `A -> B -> C` case in the terminal:
+To run the healthy `A -> B -> C` case instead:
 
 ```sh
 npm run demo:healthy
 ```
 
-## Run only the website
+It opens the healthy clinical record, which reports `No repeated file state detected.`
+
+## Run only the clinical website
 
 ```sh
 npm run web
 ```
 
-Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The site uses the same deterministic fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
+Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The site defaults to the looping trace; use its case selector to switch to the healthy trace.
+
+The website uses the same deterministic fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
 
 ```sh
 PORT=4173 npm run web
@@ -82,11 +86,8 @@ src/demo-fixture.ts   Deterministic looping and healthy traces
 src/display.ts        Terminal renderer
 src/demo.ts           Demo entry point
 src/web-server.ts     Dependency-free website and trace API
-src/visit-case.ts     Root-cause and treatment data for the visit UI
-src/agent-room.ts     Persistent agent-room message store
-web/                  Visit interface
+web/                  Clinical record interface
 tests/detect-loop.test.ts
-tests/agent-room.test.ts
 tests/web-server.test.ts
 ```
 
@@ -117,7 +118,7 @@ access. Each request receives its own disposable workspace, and each successful
 
 The JSON response contains `file_edit`, `loop_detected`, and `run_complete`
 updates. The loop decision remains the local deterministic `detectLoop` result.
-The agent server uses port 3001 by default so the website can remain on
+The agent server uses port 3001 by default so the clinical website can remain on
 port 3000.
 
 See [OPENAI_AGENT_INTEGRATION.md](OPENAI_AGENT_INTEGRATION.md) for the full
