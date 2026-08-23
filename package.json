@@ -1,0 +1,16 @@
+{
+  "name": "lucid",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deterministic coding-agent file-state loop detection demo.",
+  "scripts": {
+    "build": "tsc",
+    "demo": "npm run build && node dist/src/demo.js",
+    "test": "npm run build && node --test dist/tests"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.0.0"
+  }
+}
+
