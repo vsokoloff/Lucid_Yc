@@ -4,9 +4,15 @@ Lucid detects the first time a coding agent returns an individual file to a comp
 
 ## Requirements
 
-- Node.js 22.18 or later (the scripts use Node's built-in TypeScript type stripping)
+- Node.js 20 or later
 
-No dependencies or network access are required.
+Install the development dependencies once:
+
+```sh
+npm install
+```
+
+The run commands compile TypeScript to `dist/` before executing it, so they work without Node's experimental TypeScript type stripping.
 
 ## Run the demos
 
@@ -14,13 +20,33 @@ No dependencies or network access are required.
 npm run demo
 ```
 
-This runs the fixed `auth.py` A -> B -> A fixture and reports a repeated file state at turn 3.
+This runs the fixed `auth.py` A -> B -> A fixture. Expect the same short hash on turns 1 and 3, followed by the evidence of the loop:
+
+```text
+LUCID / Agent trace
+turn 1   auth.py  ce9387
+turn 2   auth.py  274b01
+turn 3   auth.py  ce9387
+
+ISSUE FOUND: repeated file state
+auth.py returned to its turn-1 state at turn 3.
+Evidence: ce9387 -> 274b01 -> ce9387
+```
 
 ```sh
 npm run demo:healthy
 ```
 
-This runs the A -> B -> C fixture and reports that no repeated file state was detected.
+This runs the `auth.py` A -> B -> C fixture. Expect three different states and no issue:
+
+```text
+LUCID / Agent trace
+turn 1   auth.py  ce9387
+turn 2   auth.py  274b01
+turn 3   auth.py  0c8c79
+
+No repeated file state detected.
+```
 
 ## Run the tests
 
@@ -28,7 +54,7 @@ This runs the A -> B -> C fixture and reports that no repeated file state was de
 npm test
 ```
 
-The test suite verifies loop detection, a healthy sequence, per-file isolation, and the reported turns.
+Expect four passing tests. The suite verifies loop detection, a healthy sequence, per-file isolation, and the reported turns.
 
 ## Project structure
 

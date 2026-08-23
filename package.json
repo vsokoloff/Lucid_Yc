@@ -4,8 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "demo": "node --experimental-strip-types src/demo.ts",
-    "demo:healthy": "node --experimental-strip-types src/demo.ts --healthy",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "build": "tsc",
+    "demo": "npm run build && node dist/src/demo.js",
+    "demo:healthy": "npm run build && node dist/src/demo.js --healthy",
+    "test": "npm run build && node --test dist/tests/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.0.0"
   }
 }
