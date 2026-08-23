@@ -1,365 +1,234 @@
-const stages = ['checkin', 'diagnose', 'evidence', 'folder', 'ask']
-const stepButtons = [...document.querySelectorAll('[data-step]')]
+const admitButton = document.querySelector('#admit-button')
+const recheckButton = document.querySelector('#recheck-button')
 const visitStatus = document.querySelector('#visit-status')
 const errorNotice = document.querySelector('#error-notice')
-const checkInButton = document.querySelector('#check-in-button')
-const seeFileButton = document.querySelector('#see-file-button')
-const fileChartButton = document.querySelector('#file-chart-button')
-const askButton = document.querySelector('#ask-button')
-const examStatus = document.querySelector('#exam-status')
-const reviewState = document.querySelector('#review-state')
-const diagnosisContent = document.querySelector('#diagnosis-content')
-const traceList = document.querySelector('#trace-list')
-const entryCount = document.querySelector('#entry-count')
-const evidenceContent = document.querySelector('#evidence-content')
-const folderList = document.querySelector('#folder-list')
-const folderCount = document.querySelector('#folder-count')
-const folderNotice = document.querySelector('#folder-notice')
-const chatSummary = document.querySelector('#chat-diagnosis-summary')
-const chatFacts = document.querySelector('#chat-context-facts')
-const messageScroll = document.querySelector('#message-scroll')
-const messageList = document.querySelector('#message-list')
-const roomEmpty = document.querySelector('#room-empty')
-const messageCount = document.querySelector('#message-count')
-const consultForm = document.querySelector('#consult-form')
-const consultText = document.querySelector('#consult-text')
-const composerStatus = document.querySelector('#composer-status')
+const turnList = document.querySelector('#turn-list')
+const hashChain = document.querySelector('#hash-chain')
+const diagnoseBlock = document.querySelector('#diagnose-block')
+const causeBlock = document.querySelector('#cause-block')
+const treatBlock = document.querySelector('#treat-block')
+const recheckList = document.querySelector('#recheck-list')
+const recheckClear = document.querySelector('#recheck-clear')
+const dischargeBlock = document.querySelector('#discharge-block')
+const dischargeSummary = document.querySelector('#discharge-summary')
 
-const FOLDER_KEY = 'lucid-medical-folder'
-const PATIENT = 'Auth writer'
+let visit = null
 
-let currentStep = 'checkin'
-let unlocked = new Set(['checkin'])
-let currentTrace = null
-let chatMessages = []
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const wait = (ms) => (reducedMotion ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms)))
 
-const createElement = (tag, className, text) => {
-  const element = document.createElement(tag)
-  if (className) element.className = className
-  if (text !== undefined) element.textContent = text
-  return element
+const el = (tag, className, text) => {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
 }
 
-const roleLabel = (role) => {
-  if (role === 'first-seen') return 'Original state'
-  if (role === 'repeated') return 'Repeated · critical'
-  return 'Observed'
-}
-
-const visitLabel = {
-  checkin: 'Waiting',
-  diagnose: 'Examining',
-  evidence: 'Medical file',
-  folder: 'Filed',
-  ask: 'Asking',
-}
-
-const showStage = (step) => {
-  currentStep = step
-  visitStatus.textContent = visitLabel[step]
-  document.querySelectorAll('[data-stage]').forEach((stage) => {
-    stage.hidden = stage.dataset.stage !== step
+const showStage = (id) => {
+  document.querySelectorAll('.stage').forEach((stage) => {
+    stage.hidden = stage.id !== id
   })
+}
 
-  stepButtons.forEach((button) => {
-    const name = button.dataset.step
-    const isCurrent = name === step
-    const isOpen = unlocked.has(name)
-    button.classList.toggle('is-current', isCurrent)
-    button.classList.toggle('is-done', isOpen && !isCurrent && stages.indexOf(name) < stages.indexOf(step))
-    button.disabled = !isOpen
-    if (isCurrent) button.setAttribute('aria-current', 'step')
-    else button.removeAttribute('aria-current')
+const setText = (id, value) => {
+  document.querySelector(id).textContent = value ?? ''
+}
+
+const addFact = (list, label, value) => {
+  const row = document.createElement('div')
+  row.append(el('dt', '', label), el('dd', '', value))
+  list.append(row)
+}
+
+const renderPatient = (patient) => {
+  setText('#patient-name', patient.name)
+  setText('#patient-role', patient.role)
+  setText('#patient-file', patient.file)
+  setText('#patient-complaint', patient.complaint)
+}
+
+const renderTurn = (list, edit) => {
+  const repeated = edit.evidenceRole === 'repeated'
+  const item = el('li', `turn${repeated ? ' turn--repeat' : ''}`)
+  const top = el('div', 'turn-top')
+  top.append(el('span', 'turn-num', `Turn ${edit.turn}`), el('code', 'turn-file', edit.file))
+  item.append(top, el('p', 'turn-intent', edit.intent), el('code', 'turn-hash', edit.shortHash))
+
+  if (repeated) {
+    item.append(el('p', 'seen', 'State seen before'))
+  }
+
+  list.append(item)
+
+  if (edit.feedback) {
+    const feedback = el('li', 'feedback')
+    feedback.append(
+      el('span', 'feedback-kind', edit.feedback.kind),
+      el('p', 'feedback-text', edit.feedback.text),
+    )
+    list.append(feedback)
+  }
+}
+
+const renderChain = (edits) => {
+  hashChain.replaceChildren()
+  edits.forEach((edit, index) => {
+    if (index > 0) hashChain.append(el('span', 'chain-arrow', '→'))
+    const chip = el('span', 'hash-chip', edit.shortHash)
+    chip.classList.add(
+      edit.evidenceRole === 'first-seen' || edit.evidenceRole === 'repeated'
+        ? 'hash-chip--repeat'
+        : 'hash-chip--mid',
+    )
+    hashChain.append(chip)
   })
-
-  const url = new URL(window.location.href)
-  url.searchParams.set('step', step)
-  window.history.replaceState({}, '', url)
+  hashChain.hidden = false
 }
 
-const unlock = (step) => {
-  unlocked.add(step)
-}
-
-const createDetail = (label, value) => {
-  const wrapper = document.createElement('div')
-  wrapper.append(createElement('dt', '', label), createElement('dd', '', value))
-  return wrapper
+const playTurns = async (list, edits) => {
+  list.replaceChildren()
+  for (const edit of edits) {
+    renderTurn(list, edit)
+    await wait(480)
+  }
 }
 
 const renderDiagnosis = (trace) => {
-  diagnosisContent.replaceChildren()
   const diagnosis = trace.diagnosis
-  const isCritical = diagnosis.status === 'critical'
-  const finding = createElement('section', `finding finding--${diagnosis.status}`)
-  const status = createElement(
-    'p',
-    'finding-status',
-    isCritical ? 'Critical finding' : 'No anomaly found',
+  setText('#symptom', trace.symptom)
+  setText(
+    '#evidence',
+    `${diagnosis.file} at Turn ${diagnosis.repeatedAtTurn} exactly matches Turn ${diagnosis.firstSeenTurn}.`,
   )
-  status.prepend(createElement('span', 'status-symbol', isCritical ? '!' : '✓'))
-  finding.append(
-    status,
-    createElement('h3', '', diagnosis.name),
-    createElement('p', 'finding-summary', diagnosis.summary),
-  )
-
-  const details = createElement('dl', 'diagnosis-details')
-  details.append(
-    createDetail('Patient', PATIENT),
-    createDetail('Affected file', diagnosis.file ?? 'auth.py'),
-    createDetail(
-      isCritical ? 'Repeated at' : 'Result',
-      isCritical ? `Turn ${diagnosis.repeatedAtTurn}` : 'Clear',
-    ),
-  )
-  diagnosisContent.append(finding, details)
 }
 
-const renderMedicalFile = (trace) => {
-  const edits = trace.edits
-  traceList.replaceChildren()
-  entryCount.textContent = `${edits.length} recorded ${edits.length === 1 ? 'edit' : 'edits'}`
-
-  edits.forEach((edit, index) => {
-    const item = createElement('li', 'trace-entry')
-    item.classList.add(`trace-entry--${edit.evidenceRole ?? 'observed'}`)
-    if (trace.diagnosis.evidenceTurns.includes(edit.turn)) {
-      item.classList.add('trace-entry--evidence-path')
-    }
-    item.style.setProperty('--entry-index', index)
-
-    const turn = createElement('div', 'turn-index')
-    turn.append(createElement('span', '', 'Turn'), createElement('strong', '', String(edit.turn).padStart(2, '0')))
-
-    const note = createElement('article', 'trace-note')
-    const noteHeader = createElement('header', 'trace-note__header')
-    noteHeader.append(
-      createElement('strong', 'file-name', edit.file),
-      createElement('span', 'evidence-label', roleLabel(edit.evidenceRole)),
-    )
-    const hash = createElement('p', 'hash-line')
-    hash.append(createElement('span', '', 'State hash'), createElement('code', '', edit.shortHash))
-    note.append(noteHeader, createElement('code', 'edit-content', edit.content), hash)
-
-    const marker = createElement('div', 'trace-marker')
-    marker.setAttribute('aria-hidden', 'true')
-    item.append(turn, marker, note)
-    traceList.append(item)
-  })
-
-  evidenceContent.replaceChildren()
-  if (trace.diagnosis.status !== 'critical') {
-    evidenceContent.append(createElement('p', '', 'Every recorded state is unique. Nothing was repeated.'))
+const renderRootCause = (cause) => {
+  if (!cause) {
+    causeBlock.hidden = true
     return
   }
 
-  const list = createElement('ol', 'evidence-chain')
-  edits
-    .filter((edit) => trace.diagnosis.evidenceTurns.includes(edit.turn))
-    .forEach((edit) => {
-      const item = createElement('li', 'evidence-entry')
-      if (edit.evidenceRole) item.classList.add(`evidence-entry--${edit.evidenceRole}`)
-      const heading = createElement('div', 'evidence-entry__heading')
-      heading.append(createElement('span', '', `Turn ${edit.turn}`), createElement('code', '', edit.shortHash))
-      item.append(heading, createElement('code', 'evidence-code', edit.content))
-      list.append(item)
-    })
-
-  const hash = createElement('p', 'full-hash')
-  hash.append(createElement('span', '', 'Matching SHA-256'), createElement('code', '', trace.diagnosis.hash))
-  evidenceContent.append(list, hash)
+  setText('#cause-title', cause.title)
+  setText('#cause-summary', cause.summary)
+  const list = document.querySelector('#cause-instructions')
+  list.replaceChildren()
+  cause.instructions.forEach((instruction) => {
+    addFact(list, instruction.label, instruction.text)
+  })
+  causeBlock.hidden = false
 }
 
-const readFolder = () => {
-  try {
-    const stored = JSON.parse(localStorage.getItem(FOLDER_KEY) ?? '[]')
-    return Array.isArray(stored) ? stored : []
-  } catch {
-    return []
-  }
-}
-
-const writeFolder = (charts) => {
-  localStorage.setItem(FOLDER_KEY, JSON.stringify(charts))
-}
-
-const renderFolder = () => {
-  const charts = readFolder()
-  folderCount.textContent = `${charts.length} ${charts.length === 1 ? 'chart' : 'charts'}`
-  folderList.replaceChildren()
-
-  if (charts.length === 0) {
-    folderList.append(createElement('li', 'folder-empty', 'No charts have been filed yet.'))
+const renderTreatment = (treatment) => {
+  if (!treatment) {
+    treatBlock.hidden = true
     return
   }
 
-  charts.forEach((chart) => {
-    const item = createElement('li', 'folder-chart')
-    item.append(
-      createElement('strong', '', chart.diagnosis),
-      createElement('span', '', `${chart.caseId} · ${chart.file}`),
-      createElement('small', '', `Filed ${new Date(chart.filedAt).toLocaleString()}`),
-    )
-    folderList.append(item)
-  })
-}
-
-const fileCurrentChart = () => {
-  if (!currentTrace) return
-  const chart = {
-    caseId: currentTrace.caseId,
-    patient: PATIENT,
-    file: currentTrace.diagnosis.file ?? 'auth.py',
-    diagnosis: currentTrace.diagnosis.name,
-    summary: currentTrace.diagnosis.summary,
-    filedAt: new Date().toISOString(),
-  }
-  const charts = readFolder().filter((entry) => entry.caseId !== chart.caseId)
-  charts.unshift(chart)
-  writeFolder(charts)
-  renderFolder()
-  folderNotice.querySelector('h2').textContent = `${PATIENT}’s chart is filed`
-}
-
-const renderChatContext = () => {
-  if (!currentTrace) return
-  const diagnosis = currentTrace.diagnosis
-  chatSummary.textContent = diagnosis.summary
-  chatFacts.replaceChildren()
-  chatFacts.append(
-    createDetail('Patient', PATIENT),
-    createDetail('Diagnosis', diagnosis.name),
-    createDetail('File', diagnosis.file ?? 'auth.py'),
-    createDetail('Case', currentTrace.caseId),
+  setText(
+    '#treat-applied',
+    treatment.applied
+      ? 'Lucid applied this modification.'
+      : 'Recommended treatment. Lucid has not modified the agent.',
   )
+  setText('#treat-target', treatment.target)
+  setText('#treat-change', treatment.recommendedChange)
+  setText('#treat-current', treatment.currentBehavior)
+  setText('#treat-instruction', treatment.recommendedInstruction)
+  setText('#treat-why', treatment.why)
+  treatBlock.hidden = false
 }
 
-const agentInitials = (name) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('')
-
-const renderChat = () => {
-  messageList.replaceChildren()
-  roomEmpty.hidden = chatMessages.length > 0
-  messageCount.textContent = `${chatMessages.length} ${chatMessages.length === 1 ? 'message' : 'messages'}`
-
-  chatMessages.forEach((message) => {
-    const item = createElement('li', `room-message room-message--${message.kind}`)
-    const avatar = createElement('span', 'message-avatar', agentInitials(message.agent))
-    const content = createElement('article', 'message-content')
-    const header = createElement('header', 'message-header')
-    header.append(createElement('strong', '', message.agent), createElement('span', 'message-kind', message.role))
-    content.append(header, createElement('p', 'message-body', message.text))
-    item.append(avatar, content)
-    messageList.append(item)
-  })
-
-  messageScroll.scrollTop = messageScroll.scrollHeight
+const renderDischarge = (trace) => {
+  dischargeSummary.replaceChildren()
+  addFact(dischargeSummary, 'Diagnosis', trace.symptom)
+  addFact(dischargeSummary, 'Root cause', trace.rootCause?.title ?? 'Not reported')
+  addFact(dischargeSummary, 'Treatment target', trace.treatment?.target ?? 'Not reported')
+  addFact(
+    dischargeSummary,
+    'Recommended change',
+    trace.treatment?.summaryChange ?? trace.treatment?.recommendedChange ?? 'Not reported',
+  )
+  addFact(dischargeSummary, 'Outcome', 'Passed recheck')
 }
 
-const diagnoseAgent = async () => {
+const loadVisit = async () => {
+  const response = await fetch('/api/trace?fixture=looping')
+  if (!response.ok) throw new Error(`Trace failed with ${response.status}`)
+  return response.json()
+}
+
+const startVisit = async () => {
+  admitButton.disabled = true
   errorNotice.hidden = true
-  examStatus.hidden = false
-  seeFileButton.hidden = true
-  reviewState.textContent = 'In progress'
-  diagnosisContent.replaceChildren(createElement('p', 'visit-copy', 'Comparing hashed file states…'))
+  visitStatus.textContent = 'Observing'
+  showStage('stage-exam')
+  diagnoseBlock.hidden = true
+  causeBlock.hidden = true
+  treatBlock.hidden = true
+  hashChain.hidden = true
+  turnList.replaceChildren()
 
   try {
-    const response = await fetch('/api/trace?fixture=looping')
-    if (!response.ok) throw new Error(`Diagnosis failed with ${response.status}`)
-    currentTrace = await response.json()
-    renderDiagnosis(currentTrace)
-    renderMedicalFile(currentTrace)
-    renderChatContext()
-    examStatus.hidden = true
-    reviewState.textContent = 'Diagnosed'
-    seeFileButton.hidden = false
-    unlock('evidence')
+    visit = await loadVisit()
+    renderPatient(visit.patient)
+    await playTurns(turnList, visit.edits)
+    renderChain(visit.edits)
+    renderDiagnosis(visit)
+
+    await wait(240)
+    diagnoseBlock.hidden = false
+    visitStatus.textContent = 'Loop detected'
+    renderRootCause(visit.rootCause)
+
+    await wait(200)
+    renderTreatment(visit.treatment)
+    visitStatus.textContent = 'Treatment ready'
+    recheckButton.focus()
   } catch (error) {
     console.error(error)
     errorNotice.hidden = false
-    reviewState.textContent = 'Interrupted'
+    visitStatus.textContent = 'Interrupted'
+    showStage('stage-admit')
+  } finally {
+    admitButton.disabled = false
   }
 }
 
-checkInButton.addEventListener('click', async () => {
-  checkInButton.disabled = true
-  unlock('diagnose')
-  showStage('diagnose')
-  await diagnoseAgent()
-  checkInButton.disabled = false
-})
+const runRecheck = async () => {
+  if (!visit?.recheck?.length) return
 
-seeFileButton.addEventListener('click', () => {
-  showStage('evidence')
-})
+  recheckButton.disabled = true
+  visitStatus.textContent = 'Rechecking'
+  showStage('stage-outcome')
+  recheckClear.hidden = true
+  dischargeBlock.hidden = true
+  recheckList.replaceChildren()
 
-fileChartButton.addEventListener('click', () => {
-  fileCurrentChart()
-  unlock('folder')
-  unlock('ask')
-  showStage('folder')
-})
+  await playTurns(recheckList, visit.recheck)
+  recheckClear.hidden = false
+  renderDischarge(visit)
+  await wait(200)
+  dischargeBlock.hidden = false
+  visitStatus.textContent = 'Discharged'
+  recheckButton.disabled = false
+}
 
-askButton.addEventListener('click', () => {
-  showStage('ask')
-  consultText.focus()
-})
-
-stepButtons.forEach((button) => {
-  button.addEventListener('click', () => {
-    if (!unlocked.has(button.dataset.step)) return
-    showStage(button.dataset.step)
-  })
-})
-
-consultForm.addEventListener('submit', async (event) => {
-  event.preventDefault()
-  if (!currentTrace) return
-
-  const question = consultText.value.trim()
-  if (question === '') return
-
-  const submitButton = consultForm.querySelector('button[type="submit"]')
-  submitButton.disabled = true
-  composerStatus.textContent = 'The care team is reading the medical file…'
-
-  chatMessages.push({ agent: 'You', role: 'Question', kind: 'question', text: question })
-  renderChat()
-  consultText.value = ''
-
+const boot = async () => {
   try {
-    const response = await fetch('/api/consult', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, fixture: currentTrace.fixture }),
-    })
-    const payload = await response.json()
-    if (!response.ok) throw new Error(payload.error?.message ?? 'The agents could not answer.')
-
-    chatMessages.push({
-      agent: payload.agent ?? 'Lucid clinician',
-      role: payload.source === 'openai' ? 'Clinician' : 'Chart nurse',
-      kind: 'message',
-      text: payload.reply,
-    })
-    renderChat()
-    composerStatus.textContent =
-      payload.source === 'openai'
-        ? 'Answered from the filed chart with OpenAI.'
-        : 'Answered from the filed medical file.'
+    visit = await loadVisit()
+    renderPatient(visit.patient)
   } catch (error) {
     console.error(error)
-    composerStatus.textContent = error instanceof Error ? error.message : 'The agents could not answer.'
-  } finally {
-    submitButton.disabled = false
+    errorNotice.hidden = false
   }
+}
+
+admitButton.addEventListener('click', () => {
+  void startVisit()
 })
 
-renderFolder()
-showStage('checkin')
+recheckButton.addEventListener('click', () => {
+  void runRecheck()
+})
+
+void boot()

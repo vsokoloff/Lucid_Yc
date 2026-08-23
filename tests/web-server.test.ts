@@ -74,7 +74,11 @@ test('serves the clinical HTML record and looping trace', async () => {
     const html = await page.text()
     assert.equal(page.status, 200)
     assert.match(page.headers.get('content-type') ?? '', /text\/html/)
-    assert.match(html, /Check in Auth writer/)
+    assert.match(html, /Admit agent/)
+    assert.match(html, /Recheck agent/)
+    assert.match(html, /Recommended treatment/)
+    assert.doesNotMatch(html, /diagnosis-chat/)
+    assert.doesNotMatch(html, /medical folder/)
     assert.match(html, /<script type="module" src="\/app.js">/)
 
     const trace = await fetch(`${url}/api/trace?fixture=looping`)
@@ -82,6 +86,10 @@ test('serves the clinical HTML record and looping trace', async () => {
     assert.equal(trace.status, 200)
     assert.equal(body.fixture, 'looping')
     assert.equal(body.diagnosis.status, 'critical')
+    assert.equal(body.rootCause?.title, 'Conflicting instructions')
+    assert.equal(body.treatment?.applied, false)
+    assert.equal(body.edits[0]?.intent, 'Removed legacy auth fallback')
+    assert.equal(body.recheck.length, 2)
 
     delete process.env.OPENAI_API_KEY
     const consult = await fetch(`${url}/api/consult`, {

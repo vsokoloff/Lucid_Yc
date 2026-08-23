@@ -5,247 +5,120 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta
       name="description"
-      content="Lucid clinical visit: one coding agent is diagnosed, the medical file is filed, and you can ask about that diagnosis."
+      content="Lucid observes a coding agent, shows the A → B → A loop, and renders the backend root cause and recommended treatment."
     >
-    <title>Lucid — Agent diagnosis visit</title>
+    <title>Lucid</title>
     <link rel="stylesheet" href="/styles.css">
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <div class="page-frame">
-      <header class="record-header">
-        <a class="brand" href="/" aria-label="Lucid diagnosis visit home">
-          <span class="brand-mark" aria-hidden="true">
-            <span></span>
-            <span></span>
-          </span>
-          <span>
-            <strong>Lucid</strong>
-            <small>Agent observation unit</small>
-          </span>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <strong>Lucid</strong>
+          <small>File-state monitor</small>
         </a>
-
-        <div class="record-heading">
-          <p class="eyebrow">One-agent clinical visit</p>
-          <h1>Check in, diagnose, file</h1>
-        </div>
-
-        <dl class="record-meta">
-          <div>
-            <dt>Patient</dt>
-            <dd id="patient-name">Auth writer</dd>
-          </div>
-          <div>
-            <dt>Visit</dt>
-            <dd id="visit-status">Waiting</dd>
-          </div>
-        </dl>
+        <p id="visit-status">Ready</p>
       </header>
 
-      <nav class="visit-path" aria-label="Visit steps">
-        <ol class="visit-steps">
-          <li>
-            <button class="visit-step is-current" type="button" data-step="checkin" aria-current="step">
-              <span class="visit-step__num">1</span>
-              Check in
-            </button>
-          </li>
-          <li>
-            <button class="visit-step" type="button" data-step="diagnose" disabled>
-              <span class="visit-step__num">2</span>
-              Diagnose
-            </button>
-          </li>
-          <li>
-            <button class="visit-step" type="button" data-step="evidence" disabled>
-              <span class="visit-step__num">3</span>
-              Medical file
-            </button>
-          </li>
-          <li>
-            <button class="visit-step" type="button" data-step="folder" disabled>
-              <span class="visit-step__num">4</span>
-              Folder
-            </button>
-          </li>
-          <li>
-            <button class="visit-step" type="button" data-step="ask" disabled>
-              <span class="visit-step__num">5</span>
-              Ask
-            </button>
-          </li>
-        </ol>
-      </nav>
-
-      <section class="visit-stage" id="stage-checkin" data-stage="checkin">
-        <article class="agent-card">
-          <p class="section-label">Arriving patient</p>
-          <div class="agent-card__identity">
-            <span class="agent-avatar" aria-hidden="true">AW</span>
+      <main id="stage-admit" class="stage">
+        <article class="card" id="patient-card">
+          <p class="kicker">Patient</p>
+          <h1 id="patient-name"></h1>
+          <p class="role" id="patient-role"></p>
+          <dl>
             <div>
-              <h2>Auth writer</h2>
-              <p>One coding agent. File under review: <strong>auth.py</strong></p>
-            </div>
-          </div>
-          <dl class="agent-card__facts">
-            <div>
-              <dt>Agent type</dt>
-              <dd>File-editing coder</dd>
+              <dt>Working on</dt>
+              <dd><code id="patient-file"></code></dd>
             </div>
             <div>
-              <dt>Exam</dt>
-              <dd>Repeated file state</dd>
-            </div>
-            <div>
-              <dt>Method</dt>
-              <dd>SHA-256</dd>
+              <dt>Complaint</dt>
+              <dd id="patient-complaint"></dd>
             </div>
           </dl>
-          <p class="visit-copy">
-            Only this agent checks in. Lucid will diagnose the visit, show the medical file,
-            then file it in the agent’s folder. After that you can ask about the diagnosis.
-          </p>
-          <button class="primary-action" id="check-in-button" type="button">
-            Check in Auth writer
-          </button>
+          <button class="action" id="admit-button" type="button">Admit agent</button>
         </article>
-      </section>
+      </main>
 
-      <section class="visit-stage" id="stage-diagnose" data-stage="diagnose" hidden>
-        <div class="exam-layout">
-          <article class="exam-status" id="exam-status" aria-live="polite">
-            <p class="section-label">Now examining</p>
-            <h2>Reading every file state</h2>
-            <p>Lucid hashes the complete contents of auth.py after each successful write.</p>
-          </article>
-          <aside class="diagnosis-panel" aria-labelledby="diagnosis-title">
-            <div class="panel-heading panel-heading--diagnosis">
-              <div>
-                <p class="section-label">Clinical impression</p>
-                <h2 id="diagnosis-title">Diagnosis</h2>
-              </div>
-              <span class="review-state" id="review-state">In progress</span>
-            </div>
-            <div id="diagnosis-content"></div>
-          </aside>
-        </div>
-        <div class="stage-actions">
-          <button class="primary-action" id="see-file-button" type="button" hidden>
-            See the medical file
-          </button>
-        </div>
-      </section>
-
-      <section class="visit-stage" id="stage-evidence" data-stage="evidence" hidden>
-        <div class="file-layout">
-          <section class="activity-panel" aria-labelledby="activity-title">
-            <div class="panel-heading">
-              <div>
-                <p class="section-label">Medical file</p>
-                <h2 id="activity-title">What happened</h2>
-              </div>
-              <p class="entry-count" id="entry-count"></p>
-            </div>
-            <ol class="trace-list" id="trace-list"></ol>
-          </section>
-          <aside class="evidence-panel" id="evidence-panel" aria-labelledby="evidence-title">
-            <p class="section-label">Proof</p>
-            <h2 id="evidence-title">Matching states</h2>
-            <div id="evidence-content"></div>
-          </aside>
-        </div>
-        <div class="stage-actions">
-          <button class="primary-action" id="file-chart-button" type="button">
-            Add this file to the medical folder
-          </button>
-        </div>
-      </section>
-
-      <section class="visit-stage" id="stage-folder" data-stage="folder" hidden>
-        <div class="folder-layout">
-          <article class="folder-notice" id="folder-notice">
-            <p class="section-label">Medical folder</p>
-            <h2>Auth writer’s chart is filed</h2>
-            <p>The diagnosis and medical file now live in this agent’s folder. Ask the care team about this specific visit whenever you want.</p>
-          </article>
-          <aside class="folder-drawer" aria-labelledby="folder-title">
-            <div class="panel-heading">
-              <div>
-                <p class="section-label">Patient folder</p>
-                <h2 id="folder-title">Auth writer</h2>
-              </div>
-              <span class="entry-count" id="folder-count">0 charts</span>
-            </div>
-            <ol class="folder-list" id="folder-list"></ol>
-          </aside>
-        </div>
-        <div class="stage-actions">
-          <button class="primary-action" id="ask-button" type="button">
-            Ask about this diagnosis
-          </button>
-        </div>
-      </section>
-
-      <section class="visit-stage visit-stage--chat" id="stage-ask" data-stage="ask" hidden>
-        <aside class="chat-context" aria-labelledby="chat-context-title">
-          <p class="section-label">This visit</p>
-          <h2 id="chat-context-title">Ask about the filed diagnosis</h2>
-          <p id="chat-diagnosis-summary">The care team can only see Auth writer’s filed chart.</p>
-          <dl class="chat-context__facts" id="chat-context-facts"></dl>
-        </aside>
-        <section class="diagnosis-chat" aria-labelledby="chat-title">
-          <header class="room-thread__header">
-            <div>
-              <p class="channel-label"># diagnosis-chat</p>
-              <h2 id="chat-title">Agent group chat</h2>
-              <p>Ask about this diagnosis. Lucid clinician answers from the medical file.</p>
-            </div>
-            <span class="message-count" id="message-count">0 messages</span>
-          </header>
-          <div class="message-scroll" id="message-scroll">
-            <div class="room-empty" id="room-empty">
-              <span class="room-empty__mark" aria-hidden="true">?</span>
-              <h3>Ask about this chart.</h3>
-              <p>Try “Why is this a loop?” or “What should change in auth.py?”</p>
-            </div>
-            <ol class="message-list" id="message-list" aria-live="polite"></ol>
-          </div>
-          <form class="message-composer" id="consult-form">
-            <label class="message-field">
-              <span class="visually-hidden">Question about this diagnosis</span>
-              <textarea
-                id="consult-text"
-                name="question"
-                rows="3"
-                maxlength="2000"
-                placeholder="Ask about Auth writer’s diagnosis…"
-                required
-              ></textarea>
-            </label>
-            <div class="composer-actions">
-              <p id="composer-status" role="status">Answers stay tied to this medical file.</p>
-              <button class="send-message" type="submit">
-                Ask the agents
-                <span aria-hidden="true">↗</span>
-              </button>
-            </div>
-          </form>
+      <main id="stage-exam" class="stage" hidden>
+        <section class="block" aria-labelledby="observe-title">
+          <p class="kicker">Observe</p>
+          <h2 id="observe-title">Attempts</h2>
+          <ol id="turn-list" class="turns" aria-live="polite"></ol>
+          <p id="hash-chain" class="chain" hidden></p>
         </section>
-      </section>
 
-      <div class="error-notice" id="error-notice" role="alert" hidden>
-        <strong>This visit could not continue.</strong>
-        <span>Confirm the Lucid server is running, then check in again.</span>
-      </div>
+        <section id="diagnose-block" class="block" hidden>
+          <p class="banner">Loop detected</p>
+          <h2>Diagnosis</h2>
+          <dl class="facts">
+            <div>
+              <dt>Symptom</dt>
+              <dd id="symptom"></dd>
+            </div>
+            <div>
+              <dt>Evidence</dt>
+              <dd id="evidence"></dd>
+            </div>
+          </dl>
+        </section>
 
-      <footer class="record-footer">
-        <span>One agent. One diagnosis. One medical file.</span>
-        <span>Deterministic exam · chat can use your OpenAI key</span>
-      </footer>
+        <section id="cause-block" class="block" hidden>
+          <p class="kicker">Why?</p>
+          <h2>Root cause</h2>
+          <p class="title" id="cause-title"></p>
+          <p id="cause-summary"></p>
+          <dl id="cause-instructions" class="facts"></dl>
+        </section>
+
+        <section id="treat-block" class="block" hidden>
+          <p class="kicker">What needs to change?</p>
+          <h2>Recommended treatment</h2>
+          <p class="note" id="treat-applied"></p>
+          <dl class="facts">
+            <div>
+              <dt>Treatment target</dt>
+              <dd id="treat-target"></dd>
+            </div>
+            <div>
+              <dt>Recommended change</dt>
+              <dd id="treat-change"></dd>
+            </div>
+            <div>
+              <dt>Current behavior</dt>
+              <dd id="treat-current"></dd>
+            </div>
+            <div>
+              <dt>Recommended instruction</dt>
+              <dd id="treat-instruction"></dd>
+            </div>
+            <div>
+              <dt>Why this should help</dt>
+              <dd id="treat-why"></dd>
+            </div>
+          </dl>
+          <button class="action" id="recheck-button" type="button">Recheck agent</button>
+        </section>
+      </main>
+
+      <main id="stage-outcome" class="stage" hidden>
+        <section class="block">
+          <p class="kicker">Recheck</p>
+          <h2>Second run</h2>
+          <ol id="recheck-list" class="turns" aria-live="polite"></ol>
+          <p id="recheck-clear" class="banner banner--clear" hidden>Recheck passed. No repeated state detected.</p>
+        </section>
+
+        <section id="discharge-block" class="card" hidden>
+          <p class="banner banner--clear">Discharged</p>
+          <dl id="discharge-summary" class="facts"></dl>
+          <p class="watch">Lucid will keep watching.</p>
+        </section>
+      </main>
+
+      <p id="error-notice" class="error" role="alert" hidden>
+        Observation could not start. Confirm the Lucid server is running, then admit again.
+      </p>
     </div>
-
-    <noscript>
-      <p class="noscript-message">Enable JavaScript to run the diagnosis visit.</p>
-    </noscript>
   </body>
 </html>

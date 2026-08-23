@@ -13,6 +13,13 @@ import { answerConsult, loadLocalEnv, readConsultQuestion } from './consult.ts'
 import { healthyEdits, loopingEdits } from './demo-fixture.ts'
 import { detectLoop } from './detect-loop.ts'
 import type { FileEdit, LoopSignal } from './types.ts'
+import {
+  visitCaseFor,
+  type VisitCase,
+  type VisitFeedback,
+  type VisitRootCause,
+  type VisitTreatment,
+} from './visit-case.ts'
 
 export type FixtureName = 'looping' | 'healthy'
 export type EvidenceRole = 'first-seen' | 'repeated' | null
@@ -20,6 +27,8 @@ export type EvidenceRole = 'first-seen' | 'repeated' | null
 export type TraceEdit = FileEdit & {
   shortHash: string
   evidenceRole: EvidenceRole
+  intent: string
+  feedback: VisitFeedback | null
 }
 
 export type TraceDiagnosis = {
@@ -36,8 +45,13 @@ export type TraceDiagnosis = {
 export type TraceResponse = {
   fixture: FixtureName
   caseId: string
+  patient: VisitCase['patient']
+  symptom: string
   edits: TraceEdit[]
   diagnosis: TraceDiagnosis
+  rootCause: VisitRootCause | null
+  treatment: VisitTreatment | null
+  recheck: TraceEdit[]
 }
 
 export type TraceApiResult =
@@ -125,20 +139,51 @@ function createDiagnosis(
   }
 }
 
+function decorateEdits(
+  edits: FileEdit[],
+  signal: LoopSignal | null,
+  visit: VisitCase,
+): TraceEdit[] {
+  const attempts = new Map(visit.attempts.map((attempt) => [attempt.turn, attempt]))
+
+  return [...edits]
+    .sort((left, right) => left.turn - right.turn)
+    .map((edit) => {
+      const attempt = attempts.get(edit.turn)
+      return {
+        ...edit,
+        shortHash: shortHash(edit.content),
+        evidenceRole: evidenceRoleFor(edit, signal),
+        intent: attempt?.intent ?? '',
+        feedback: attempt?.feedback ?? null,
+      }
+    })
+}
+
 export function buildTraceResponse(fixture: FixtureName): TraceResponse {
+  const visit = visitCaseFor(fixture)
   const sourceEdits = fixture === 'healthy' ? healthyEdits : loopingEdits
-  const edits = [...sourceEdits].sort((left, right) => left.turn - right.turn)
-  const signal = detectLoop(edits)
+  const signal = detectLoop(sourceEdits)
+  const edits = decorateEdits(sourceEdits, signal, visit)
+  const recheckSignal = detectLoop(visit.recheck)
 
   return {
     fixture,
     caseId: fixture === 'looping' ? 'LUCID-001' : 'LUCID-002',
-    edits: edits.map((edit) => ({
-      ...edit,
-      shortHash: shortHash(edit.content),
-      evidenceRole: evidenceRoleFor(edit, signal),
-    })),
-    diagnosis: createDiagnosis(edits, signal),
+    patient: visit.patient,
+    symptom: visit.symptom,
+    edits,
+    diagnosis: createDiagnosis(sourceEdits, signal),
+    rootCause: visit.rootCause,
+    treatment: visit.treatment,
+    recheck: decorateEdits(visit.recheck, recheckSignal, {
+      ...visit,
+      attempts: visit.recheck.map((edit) => ({
+        turn: edit.turn,
+        intent: edit.intent,
+        feedback: edit.feedback,
+      })),
+    }),
   }
 }
 
