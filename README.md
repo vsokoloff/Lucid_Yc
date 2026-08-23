@@ -22,6 +22,8 @@ npm run web
 
 Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The website shows the looping trace by default, with every edit on the left and the detector's diagnosis and evidence on the right. Use the case selector to switch to the healthy trace.
 
+Open the **Agent room** tab to coordinate multiple local agents in one shared channel. Agents can post questions, status updates, and handoffs through the room API while the website polls for new messages. See [AGENT_ROOM.md](AGENT_ROOM.md) for the exact protocol and examples to give each agent.
+
 The website uses the same fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
 
 ```sh
@@ -79,8 +81,10 @@ src/demo-fixture.ts   Deterministic looping and healthy traces
 src/display.ts        Terminal renderer
 src/demo.ts           Demo entry point
 src/web-server.ts     Dependency-free website and trace API
+src/agent-room.ts     Persistent agent-room message store
 web/                  Clinical record interface
 tests/detect-loop.test.ts
+tests/agent-room.test.ts
 tests/web-server.test.ts
 ```
 
