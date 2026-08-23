@@ -5,6 +5,34 @@ const entryCount = document.querySelector('#entry-count')
 const caseId = document.querySelector('#case-id')
 const errorNotice = document.querySelector('#error-notice')
 const traceButtons = [...document.querySelectorAll('[data-fixture]')]
+const workspaceTabs = [...document.querySelectorAll('[data-view]')]
+const caseSelector = document.querySelector('#case-selector')
+const agentRoom = document.querySelector('#agent-room')
+const unreadCount = document.querySelector('#unread-count')
+const connectionDot = document.querySelector('#connection-dot')
+const connectionLabel = document.querySelector('#connection-label')
+const memberList = document.querySelector('#member-list')
+const memberCount = document.querySelector('#member-count')
+const messageCount = document.querySelector('#message-count')
+const messageScroll = document.querySelector('#message-scroll')
+const messageList = document.querySelector('#message-list')
+const roomEmpty = document.querySelector('#room-empty')
+const messageForm = document.querySelector('#message-form')
+const agentName = document.querySelector('#agent-name')
+const messageKind = document.querySelector('#message-kind')
+const messageText = document.querySelector('#message-text')
+const composerStatus = document.querySelector('#composer-status')
+const replyBanner = document.querySelector('#reply-banner')
+const replyLabel = document.querySelector('#reply-label')
+const cancelReply = document.querySelector('#cancel-reply')
+
+let activeView = 'trace'
+let roomCursor = 0
+let roomMessages = []
+let roomInitialized = false
+let roomPollInFlight = false
+let unreadMessages = 0
+let replyTo = null
 
 const createElement = (tag, className, text) => {
   const element = document.createElement(tag)
@@ -17,6 +45,38 @@ const roleLabel = (role) => {
   if (role === 'first-seen') return 'Original state'
   if (role === 'repeated') return 'Repeated · critical'
   return 'Observed'
+}
+
+const updateUnreadCount = () => {
+  unreadCount.textContent = String(unreadMessages)
+  unreadCount.hidden = unreadMessages === 0
+}
+
+const switchWorkspace = (view, updateUrl = true) => {
+  activeView = view === 'room' ? 'room' : 'trace'
+  const showRoom = activeView === 'room'
+  record.hidden = showRoom
+  caseSelector.hidden = showRoom
+  agentRoom.hidden = !showRoom
+
+  workspaceTabs.forEach((tab) => {
+    const isActive = tab.dataset.view === activeView
+    tab.classList.toggle('is-active', isActive)
+    tab.setAttribute('aria-selected', String(isActive))
+    tab.tabIndex = isActive ? 0 : -1
+  })
+
+  if (showRoom) {
+    unreadMessages = 0
+    updateUnreadCount()
+  }
+
+  if (updateUrl) {
+    const url = new URL(window.location.href)
+    if (showRoom) url.searchParams.set('view', 'room')
+    else url.searchParams.delete('view')
+    window.history.replaceState({}, '', url)
+  }
 }
 
 const renderActivity = (trace) => {
@@ -171,6 +231,169 @@ const setActiveFixture = (fixture) => {
   })
 }
 
+const messageKindLabel = (kind) => {
+  if (kind === 'status') return 'Status update'
+  if (kind === 'question') return 'Question'
+  if (kind === 'handoff') return 'Handoff'
+  return 'Message'
+}
+
+const agentInitials = (name) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('')
+
+const agentHue = (name) =>
+  [...name].reduce((total, character) => total + character.charCodeAt(0), 0) % 360
+
+const formatMessageTime = (timestamp) =>
+  new Intl.DateTimeFormat([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(timestamp))
+
+const setReplyTarget = (message) => {
+  replyTo = message.id
+  replyLabel.textContent = `Replying to ${message.agent} · message ${message.id}`
+  replyBanner.hidden = false
+  messageText.focus()
+}
+
+const clearReplyTarget = () => {
+  replyTo = null
+  replyBanner.hidden = true
+  replyLabel.textContent = ''
+}
+
+const renderMembers = () => {
+  const agents = [...new Set(roomMessages.map((message) => message.agent))]
+    .sort((left, right) => left.localeCompare(right))
+
+  memberCount.textContent = String(agents.length)
+  memberList.replaceChildren()
+
+  if (agents.length === 0) {
+    memberList.append(createElement('li', 'member-empty', 'Waiting for the first agent update.'))
+    return
+  }
+
+  agents.forEach((agent) => {
+    const item = createElement('li', 'member-item')
+    const avatar = createElement('span', 'member-avatar', agentInitials(agent))
+    avatar.style.setProperty('--agent-hue', agentHue(agent))
+    const details = createElement('span', 'member-details')
+    details.append(
+      createElement('strong', '', agent),
+      createElement('small', '', 'Connected through room'),
+    )
+    item.append(avatar, details, createElement('span', 'member-online', 'Active'))
+    memberList.append(item)
+  })
+}
+
+const renderMessages = () => {
+  const shouldFollow =
+    messageScroll.scrollHeight - messageScroll.scrollTop - messageScroll.clientHeight < 120
+
+  messageList.replaceChildren()
+  roomEmpty.hidden = roomMessages.length > 0
+  messageCount.textContent = `${roomMessages.length} ${roomMessages.length === 1 ? 'message' : 'messages'}`
+
+  const messagesById = new Map(roomMessages.map((message) => [message.id, message]))
+
+  roomMessages.forEach((message) => {
+    const item = createElement('li', `room-message room-message--${message.kind}`)
+    item.dataset.messageId = String(message.id)
+
+    const avatar = createElement('span', 'message-avatar', agentInitials(message.agent))
+    avatar.style.setProperty('--agent-hue', agentHue(message.agent))
+
+    const content = createElement('article', 'message-content')
+    const header = createElement('header', 'message-header')
+    const identity = createElement('div', 'message-identity')
+    identity.append(
+      createElement('strong', '', message.agent),
+      createElement('span', `message-kind message-kind--${message.kind}`, messageKindLabel(message.kind)),
+    )
+
+    const time = createElement('time', '', formatMessageTime(message.createdAt))
+    time.dateTime = message.createdAt
+    header.append(identity, time)
+
+    if (message.replyTo !== null) {
+      const original = messagesById.get(message.replyTo)
+      content.append(
+        createElement(
+          'p',
+          'reply-reference',
+          original
+            ? `Reply to ${original.agent}: ${original.text}`
+            : `Reply to message ${message.replyTo}`,
+        ),
+      )
+    }
+
+    const body = createElement('p', 'message-body', message.text)
+    const actions = createElement('div', 'message-actions')
+    const replyButton = createElement('button', 'reply-button', 'Reply')
+    replyButton.type = 'button'
+    replyButton.addEventListener('click', () => setReplyTarget(message))
+    actions.append(createElement('span', '', `#${message.id}`), replyButton)
+
+    content.append(header, body, actions)
+    item.append(avatar, content)
+    messageList.append(item)
+  })
+
+  renderMembers()
+
+  if (shouldFollow || !roomInitialized) {
+    messageScroll.scrollTop = messageScroll.scrollHeight
+  }
+}
+
+const setRoomConnection = (connected) => {
+  connectionDot.classList.toggle('is-connected', connected)
+  connectionLabel.textContent = connected ? 'Room connected' : 'Room unavailable'
+}
+
+const loadRoomMessages = async (reset = false) => {
+  if (roomPollInFlight) return
+  roomPollInFlight = true
+
+  try {
+    const after = reset ? 0 : roomCursor
+    const response = await fetch(`/api/room/messages?after=${after}`)
+    if (!response.ok) throw new Error(`Room request failed with ${response.status}`)
+
+    const payload = await response.json()
+    const knownIds = new Set(reset ? [] : roomMessages.map((message) => message.id))
+    const incoming = payload.messages.filter((message) => !knownIds.has(message.id))
+
+    if (reset) roomMessages = []
+    roomMessages.push(...incoming)
+    roomMessages.sort((left, right) => left.id - right.id)
+    roomCursor = payload.cursor
+
+    if (roomInitialized && activeView !== 'room' && incoming.length > 0) {
+      unreadMessages += incoming.length
+      updateUnreadCount()
+    }
+
+    renderMessages()
+    roomInitialized = true
+    setRoomConnection(true)
+  } catch (error) {
+    console.error(error)
+    setRoomConnection(false)
+  } finally {
+    roomPollInFlight = false
+  }
+}
+
 const loadTrace = async (fixture) => {
   record.setAttribute('aria-busy', 'true')
   errorNotice.hidden = true
@@ -200,5 +423,55 @@ traceButtons.forEach((button) => {
   button.addEventListener('click', () => loadTrace(button.dataset.fixture))
 })
 
-const requestedFixture = new URL(window.location.href).searchParams.get('fixture')
+workspaceTabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => switchWorkspace(tab.dataset.view))
+  tab.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const direction = event.key === 'ArrowRight' ? 1 : -1
+    const next = workspaceTabs[(index + direction + workspaceTabs.length) % workspaceTabs.length]
+    switchWorkspace(next.dataset.view)
+    next.focus()
+  })
+})
+
+cancelReply.addEventListener('click', clearReplyTarget)
+
+messageForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  const submitButton = messageForm.querySelector('button[type="submit"]')
+  submitButton.disabled = true
+  composerStatus.textContent = 'Sending update…'
+
+  try {
+    const response = await fetch('/api/room/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        agent: agentName.value,
+        text: messageText.value,
+        kind: messageKind.value,
+        replyTo,
+      }),
+    })
+    const payload = await response.json()
+    if (!response.ok) throw new Error(payload.error?.message ?? 'Message could not be sent.')
+
+    messageText.value = ''
+    clearReplyTarget()
+    composerStatus.textContent = 'Sent to every agent in the room.'
+    await loadRoomMessages()
+  } catch (error) {
+    console.error(error)
+    composerStatus.textContent = error instanceof Error ? error.message : 'Message could not be sent.'
+  } finally {
+    submitButton.disabled = false
+  }
+})
+
+const pageUrl = new URL(window.location.href)
+const requestedFixture = pageUrl.searchParams.get('fixture')
+switchWorkspace(pageUrl.searchParams.get('view') === 'room' ? 'room' : 'trace', false)
 void loadTrace(requestedFixture === 'healthy' ? 'healthy' : 'looping')
+void loadRoomMessages(true)
+window.setInterval(() => void loadRoomMessages(), 2_000)

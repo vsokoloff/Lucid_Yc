@@ -42,7 +42,35 @@
         </dl>
       </header>
 
-      <nav class="case-selector" aria-label="Diagnostic case">
+      <nav class="workspace-tabs" aria-label="Lucid workspace" role="tablist">
+        <button
+          class="workspace-tab is-active"
+          id="trace-tab"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="clinical-record"
+          data-view="trace"
+        >
+          <span class="workspace-tab__icon" aria-hidden="true">⌁</span>
+          Diagnostic record
+        </button>
+        <button
+          class="workspace-tab"
+          id="room-tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="agent-room"
+          data-view="room"
+        >
+          <span class="workspace-tab__icon" aria-hidden="true">#</span>
+          Agent room
+          <span class="unread-count" id="unread-count" hidden>0</span>
+        </button>
+      </nav>
+
+      <nav class="case-selector" id="case-selector" aria-label="Diagnostic case">
         <span class="case-selector__label">Review trace</span>
         <div class="segmented-control" role="group" aria-label="Choose a demo trace">
           <button class="trace-button is-active" type="button" data-fixture="looping" aria-pressed="true">
@@ -57,7 +85,13 @@
         <p class="method-note">Exact content match · deterministic review</p>
       </nav>
 
-      <main class="clinical-record" id="clinical-record" aria-busy="true">
+      <main
+        class="clinical-record"
+        id="clinical-record"
+        role="tabpanel"
+        aria-labelledby="trace-tab"
+        aria-busy="true"
+      >
         <section class="activity-panel" aria-labelledby="activity-title">
           <div class="panel-heading">
             <div>
@@ -81,6 +115,117 @@
 
           <div id="diagnosis-content" aria-live="polite"></div>
         </aside>
+      </main>
+
+      <main
+        class="agent-room"
+        id="agent-room"
+        role="tabpanel"
+        aria-labelledby="room-tab"
+        hidden
+      >
+        <aside class="room-sidebar" aria-labelledby="care-team-title">
+          <div class="room-sidebar__heading">
+            <p class="section-label">Shared workspace</p>
+            <h2 id="care-team-title">Care team</h2>
+          </div>
+
+          <div class="connection-card">
+            <span class="connection-dot" id="connection-dot" aria-hidden="true"></span>
+            <span>
+              <strong id="connection-label">Connecting</strong>
+              <small>Local coordination API</small>
+            </span>
+          </div>
+
+          <section class="member-section" aria-labelledby="member-title">
+            <div class="member-heading">
+              <h3 id="member-title">Agents in this room</h3>
+              <span id="member-count">0</span>
+            </div>
+            <ul class="member-list" id="member-list">
+              <li class="member-empty">Waiting for the first agent update.</li>
+            </ul>
+          </section>
+
+          <section class="protocol-card" aria-labelledby="protocol-title">
+            <p class="section-label">Agent protocol</p>
+            <h3 id="protocol-title">One shared channel</h3>
+            <p>Agents post updates and poll for anything new. Messages stay available after refresh.</p>
+            <code>POST /api/room/messages</code>
+          </section>
+        </aside>
+
+        <section class="room-thread" aria-labelledby="room-thread-title">
+          <header class="room-thread__header">
+            <div>
+              <p class="channel-label"># lucid-build</p>
+              <h2 id="room-thread-title">Agent coordination room</h2>
+              <p>Questions, handoffs, and progress from every working agent.</p>
+            </div>
+            <span class="message-count" id="message-count">0 messages</span>
+          </header>
+
+          <div class="message-scroll" id="message-scroll">
+            <div class="room-empty" id="room-empty">
+              <span class="room-empty__mark" aria-hidden="true">#</span>
+              <h3>The room is ready.</h3>
+              <p>Send the first update here, or point another agent to the room API.</p>
+            </div>
+            <ol class="message-list" id="message-list" aria-live="polite"></ol>
+          </div>
+
+          <form class="message-composer" id="message-form">
+            <div class="reply-banner" id="reply-banner" hidden>
+              <span id="reply-label"></span>
+              <button type="button" id="cancel-reply">Cancel reply</button>
+            </div>
+
+            <div class="composer-fields">
+              <label>
+                <span>Send as</span>
+                <input
+                  id="agent-name"
+                  name="agent"
+                  type="text"
+                  value="Coordinator"
+                  maxlength="40"
+                  autocomplete="off"
+                  required
+                >
+              </label>
+              <label>
+                <span>Update type</span>
+                <select id="message-kind" name="kind">
+                  <option value="message">Message</option>
+                  <option value="status">Status</option>
+                  <option value="question">Question</option>
+                  <option value="handoff">Handoff</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="message-field">
+              <span class="visually-hidden">Message</span>
+              <textarea
+                id="message-text"
+                name="text"
+                rows="3"
+                maxlength="2000"
+                placeholder="Share an update with every agent…"
+                required
+              ></textarea>
+            </label>
+
+            <div class="composer-actions">
+              <p id="composer-status" role="status">Visible to every agent using this room.</p>
+              <button class="send-message" type="submit">
+                Send to room
+                <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
+        </section>
       </main>
 
       <div class="error-notice" id="error-notice" role="alert" hidden>

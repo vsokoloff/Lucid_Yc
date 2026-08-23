@@ -4,6 +4,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import {
+  AgentRoomStore,
+  defaultAgentRoomPath,
+  validateAgentMessage,
+} from './agent-room.ts'
 import { healthyEdits, loopingEdits } from './demo-fixture.ts'
 import { detectLoop } from './detect-loop.ts'
 import type { FileEdit, LoopSignal } from './types.ts'
@@ -44,6 +49,8 @@ export type TraceApiResult =
     }
 
 const SHORT_HASH_LENGTH = 6
+const MAX_MESSAGE_BODY_BYTES = 32_768
+const defaultRoomStore = new AgentRoomStore(defaultAgentRoomPath())
 
 const staticFiles = new Map([
   ['/', { file: resolve(process.cwd(), 'web/index.html'), type: 'text/html; charset=utf-8' }],
@@ -166,6 +173,106 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   response.end(payload)
 }
 
+async function readJsonBody(request: IncomingMessage): Promise<
+  | { ok: true; value: unknown }
+  | { ok: false; status: 400 | 413 | 415; code: string; message: string }
+> {
+  const contentType = request.headers['content-type'] ?? ''
+  if (!contentType.toLowerCase().startsWith('application/json')) {
+    return {
+      ok: false,
+      status: 415,
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+      message: 'Send agent messages as application/json.',
+    }
+  }
+
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buffer.byteLength
+    if (size > MAX_MESSAGE_BODY_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        code: 'MESSAGE_TOO_LARGE',
+        message: 'Agent message request must be 32 KB or smaller.',
+      }
+    }
+    chunks.push(buffer)
+  }
+
+  try {
+    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString('utf8')) }
+  } catch {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_JSON',
+      message: 'Agent message body must contain valid JSON.',
+    }
+  }
+}
+
+async function handleRoomRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  roomStore: AgentRoomStore,
+): Promise<void> {
+  if (request.method === 'GET') {
+    const rawCursor = url.searchParams.get('after') ?? '0'
+    const after = Number(rawCursor)
+    if (!Number.isInteger(after) || after < 0) {
+      sendJson(response, 400, {
+        error: {
+          code: 'INVALID_CURSOR',
+          message: 'after must be a non-negative message ID.',
+        },
+      })
+      return
+    }
+
+    const messages = await roomStore.list(after)
+    sendJson(response, 200, {
+      messages,
+      cursor: messages.at(-1)?.id ?? after,
+    })
+    return
+  }
+
+  if (request.method === 'POST') {
+    const body = await readJsonBody(request)
+    if (!body.ok) {
+      sendJson(response, body.status, {
+        error: { code: body.code, message: body.message },
+      })
+      return
+    }
+
+    const validation = validateAgentMessage(body.value)
+    if (!validation.ok) {
+      sendJson(response, 400, {
+        error: { code: 'INVALID_MESSAGE', message: validation.message },
+      })
+      return
+    }
+
+    const message = await roomStore.post(validation.value)
+    sendJson(response, 201, { message })
+    return
+  }
+
+  response.setHeader('Allow', 'GET, POST')
+  sendJson(response, 405, {
+    error: {
+      code: 'METHOD_NOT_ALLOWED',
+      message: 'Agent room messages support GET and POST requests.',
+    },
+  })
+}
+
 async function sendStaticFile(
   response: ServerResponse,
   route: string,
@@ -187,20 +294,25 @@ async function sendStaticFile(
 export async function handleWebRequest(
   request: IncomingMessage,
   response: ServerResponse,
+  roomStore: AgentRoomStore = defaultRoomStore,
 ): Promise<void> {
   setBaseHeaders(response)
-
-  if (request.method !== 'GET') {
-    response.setHeader('Allow', 'GET')
-    sendJson(response, 405, {
-      error: { code: 'METHOD_NOT_ALLOWED', message: 'This demo accepts GET requests only.' },
-    })
-    return
-  }
-
   const url = new URL(request.url ?? '/', 'http://localhost')
 
   try {
+    if (url.pathname === '/api/room/messages') {
+      await handleRoomRequest(request, response, url, roomStore)
+      return
+    }
+
+    if (request.method !== 'GET') {
+      response.setHeader('Allow', 'GET')
+      sendJson(response, 405, {
+        error: { code: 'METHOD_NOT_ALLOWED', message: 'This resource accepts GET requests only.' },
+      })
+      return
+    }
+
     if (url.pathname === '/api/trace') {
       const result = buildTraceApiResult(url.searchParams.get('fixture'))
       sendJson(response, result.status, result.body)
@@ -225,9 +337,12 @@ export async function handleWebRequest(
   }
 }
 
-export function createLucidServer() {
+export function createLucidServer(
+  options: { roomStore?: AgentRoomStore } = {},
+) {
+  const roomStore = options.roomStore ?? defaultRoomStore
   return createServer((request, response) => {
-    void handleWebRequest(request, response)
+    void handleWebRequest(request, response, roomStore)
   })
 }
 
