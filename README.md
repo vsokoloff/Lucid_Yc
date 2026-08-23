@@ -14,6 +14,20 @@ npm install
 
 The run commands compile TypeScript to `dist/` before executing it, so they work without Node's experimental TypeScript type stripping.
 
+## Open the clinical website
+
+```sh
+npm run web
+```
+
+Then open [http://127.0.0.1:3000](http://127.0.0.1:3000). The website shows the looping trace by default, with every edit on the left and the detector's diagnosis and evidence on the right. Use the case selector to switch to the healthy trace.
+
+The website uses the same fixtures and `detectLoop()` function as the terminal demo. Set a different local port when needed:
+
+```sh
+PORT=4173 npm run web
+```
+
 ## Run the demos
 
 ```sh
@@ -64,7 +78,10 @@ src/detect-loop.ts    SHA-256 loop detector
 src/demo-fixture.ts   Deterministic looping and healthy traces
 src/display.ts        Terminal renderer
 src/demo.ts           Demo entry point
+src/web-server.ts     Dependency-free website and trace API
+web/                  Clinical record interface
 tests/detect-loop.test.ts
+tests/web-server.test.ts
 ```
 
 See [WORKFLOW.md](WORKFLOW.md) for the three-person build plan and presentation script.

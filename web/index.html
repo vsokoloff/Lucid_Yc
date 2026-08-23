@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta
+      name="description"
+      content="Lucid clinical record for diagnosing repeated coding-agent file states."
+    >
+    <title>Lucid — File-state diagnostic record</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="page-frame">
+      <header class="record-header">
+        <a class="brand" href="/" aria-label="Lucid diagnostic record home">
+          <span class="brand-mark" aria-hidden="true">
+            <span></span>
+            <span></span>
+          </span>
+          <span>
+            <strong>Lucid</strong>
+            <small>Agent observation unit</small>
+          </span>
+        </a>
+
+        <div class="record-heading">
+          <p class="eyebrow">File-state diagnostic record</p>
+          <h1>Agent trace review</h1>
+        </div>
+
+        <dl class="record-meta">
+          <div>
+            <dt>Case</dt>
+            <dd id="case-id">LUCID-001</dd>
+          </div>
+          <div>
+            <dt>Method</dt>
+            <dd>SHA-256</dd>
+          </div>
+        </dl>
+      </header>
+
+      <nav class="case-selector" aria-label="Diagnostic case">
+        <span class="case-selector__label">Review trace</span>
+        <div class="segmented-control" role="group" aria-label="Choose a demo trace">
+          <button class="trace-button is-active" type="button" data-fixture="looping" aria-pressed="true">
+            <span class="button-dot button-dot--critical" aria-hidden="true"></span>
+            Loop case
+          </button>
+          <button class="trace-button" type="button" data-fixture="healthy" aria-pressed="false">
+            <span class="button-dot button-dot--clear" aria-hidden="true"></span>
+            Healthy case
+          </button>
+        </div>
+        <p class="method-note">Exact content match · deterministic review</p>
+      </nav>
+
+      <main class="clinical-record" id="clinical-record" aria-busy="true">
+        <section class="activity-panel" aria-labelledby="activity-title">
+          <div class="panel-heading">
+            <div>
+              <p class="section-label">Observation notes</p>
+              <h2 id="activity-title">Agent activity log</h2>
+            </div>
+            <p class="entry-count" id="entry-count">Loading trace…</p>
+          </div>
+
+          <ol class="trace-list" id="trace-list" aria-live="polite"></ol>
+        </section>
+
+        <aside class="diagnosis-panel" aria-labelledby="diagnosis-title">
+          <div class="panel-heading panel-heading--diagnosis">
+            <div>
+              <p class="section-label">Clinical impression</p>
+              <h2 id="diagnosis-title">Diagnosis</h2>
+            </div>
+            <span class="review-state">Review complete</span>
+          </div>
+
+          <div id="diagnosis-content" aria-live="polite"></div>
+        </aside>
+      </main>
+
+      <div class="error-notice" id="error-notice" role="alert" hidden>
+        <strong>Trace could not be loaded.</strong>
+        <span>Confirm the Lucid server is running, then refresh this page.</span>
+      </div>
+
+      <footer class="record-footer">
+        <span>Lucid observes exact file states after every agent edit.</span>
+        <span>Deterministic diagnosis · no LLM inference</span>
+      </footer>
+    </div>
+
+    <noscript>
+      <p class="noscript-message">Enable JavaScript to view the diagnostic trace.</p>
+    </noscript>
+  </body>
+</html>
