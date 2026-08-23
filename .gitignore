@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+.lucid/
 .DS_Store
 .env
 .lucid-workspace/

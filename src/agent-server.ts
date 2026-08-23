@@ -1,10 +1,10 @@
 import { createServer } from 'node:http'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { runOpenAIAgent } from './agent-runner.ts'
+import { runOpenAIAgent } from './openai-agent-runner.ts'
 import type { RunUpdate } from './run-updates.ts'
 
-const port = Number(process.env.LUCID_PORT ?? 3000)
+const port = Number(process.env.LUCID_AGENT_PORT ?? 3001)
 const workspaceBase = resolve(process.env.LUCID_DEMO_WORKSPACE ?? '.lucid-workspace')
 
 const server = createServer(async (request, response) => {

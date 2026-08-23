@@ -1,254 +1,238 @@
-import OpenAI from 'openai'
-import type {
-  FunctionTool,
-  Response,
-  ResponseFunctionToolCall,
-  ResponseInputItem,
-} from 'openai/resources/responses/responses'
-import { AgentObserver } from './agent-observer.ts'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+import { healthyEdits, loopingEdits } from './demo-fixture.ts'
 import { detectLoop } from './detect-loop.ts'
-import type { RunUpdate } from './run-updates.ts'
+import {
+  createSandboxTools,
+  FILE_TOOLS,
+  resolveWorkspacePath,
+  type FileToolCall,
+  type FileToolName,
+} from './sandbox-files.ts'
 import type { FileEdit, LoopSignal } from './types.ts'
-import { WorkspaceTools } from './workspace-tools.ts'
 
-const DEFAULT_MODEL = 'gpt-5.6'
-const MAX_TOOL_ROUNDS = 20
+export type RunUpdate =
+  | { type: 'file_edit'; edit: FileEdit; trace: FileEdit[] }
+  | { type: 'loop_detected'; signal: LoopSignal; trace: FileEdit[] }
+  | { type: 'run_complete'; trace: FileEdit[]; signal: LoopSignal | null }
 
-const SYSTEM_INSTRUCTIONS = [
-  'You are a coding agent operating inside a disposable demo workspace.',
-  'Use only the provided file tools to inspect or edit files.',
-  'Never claim to have changed a file unless write_file succeeded.',
-  'Do not request shell access, network access, or files outside the workspace.',
-].join(' ')
-
-const agentTools: FunctionTool[] = [
-  {
-    type: 'function',
-    name: 'list_files',
-    description: 'List all regular files in the disposable demo workspace.',
-    strict: true,
-    parameters: {
-      type: 'object',
-      properties: {},
-      required: [],
-      additionalProperties: false,
-    },
-  },
-  {
-    type: 'function',
-    name: 'read_file',
-    description: 'Read a UTF-8 file using a relative path inside the demo workspace.',
-    strict: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        path: { type: 'string', description: 'Relative path inside the demo workspace.' },
-      },
-      required: ['path'],
-      additionalProperties: false,
-    },
-  },
-  {
-    type: 'function',
-    name: 'write_file',
-    description:
-      'Write complete UTF-8 content to a relative path inside the demo workspace.',
-    strict: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        path: { type: 'string', description: 'Relative path inside the demo workspace.' },
-        content: { type: 'string', description: 'Complete replacement file content.' },
-      },
-      required: ['path', 'content'],
-      additionalProperties: false,
-    },
-  },
-]
-
-export type RunAgentOptions = {
-  prompt: string
-  workspaceRoot: string
-  model?: string
-  onUpdate?: (update: RunUpdate) => void
-  client?: OpenAI
+export type FunctionCallOutput = {
+  callId: string
+  output: string
 }
 
-export type AgentRunResult = {
+export type AgentTurn =
+  | { type: 'function_calls'; calls: FileToolCall[] }
+  | { type: 'done' }
+
+export type AgentModel = {
+  start(prompt: string): Promise<AgentTurn>
+  continue(toolOutputs: FunctionCallOutput[]): Promise<AgentTurn>
+}
+
+export type ObserverUpdate = {
+  edit: FileEdit
   trace: FileEdit[]
   signal: LoopSignal | null
-  outputText: string
 }
 
-/**
- * Runs OpenAI Responses function calls against a sandboxed workspace. The
- * model requests tools; it never receives direct filesystem access.
- */
-export async function runOpenAIAgent({
-  prompt,
-  workspaceRoot,
-  model = DEFAULT_MODEL,
-  onUpdate,
-  client,
-}: RunAgentOptions): Promise<AgentRunResult> {
-  if (!prompt.trim()) {
-    throw new Error('A prompt is required to run the agent.')
-  }
+export type AgentObserver = {
+  recordSuccessfulWrite(filePath: string): Promise<ObserverUpdate>
+}
 
-  const openai = client ?? new OpenAI()
-  const workspace = new WorkspaceTools(workspaceRoot)
-  const observer = new AgentObserver(workspaceRoot)
-  let loopAlreadyEmitted = false
-  const emitUpdate = (update: RunUpdate): void => {
-    if (update.type === 'loop_detected') {
-      if (loopAlreadyEmitted) {
-        return
+export type AgentRunner = {
+  run(prompt?: string): AsyncIterable<RunUpdate>
+}
+
+export type DemoScenario = 'looping' | 'healthy'
+
+export type RunApiErrorCode = 'INVALID_PROMPT' | 'RUN_FAILED'
+
+export type RunApiResult =
+  | { status: 200; body: { updates: RunUpdate[] } }
+  | {
+      status: 400 | 500
+      body: {
+        error: { code: RunApiErrorCode; message: string }
       }
-      loopAlreadyEmitted = true
     }
-    onUpdate?.(update)
-  }
-  let response = await openai.responses.create({
-    model,
-    instructions: SYSTEM_INSTRUCTIONS,
-    input: prompt,
-    tools: agentTools,
-    tool_choice: 'auto',
-    parallel_tool_calls: false,
-  })
 
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-    assertCompletedResponse(response)
-    const functionCalls = response.output.filter(isFunctionCall)
+const KNOWN_TOOLS = new Set<string>(FILE_TOOLS)
 
-    if (functionCalls.length === 0) {
-      const signal = detectLoop(observer.trace)
-      const complete: RunUpdate = {
-        type: 'run_complete',
-        trace: observer.trace,
-        signal,
+function isFileToolName(name: string): name is FileToolName {
+  return KNOWN_TOOLS.has(name)
+}
+
+export function createDiskObserver(workspaceRoot: string): AgentObserver {
+  const workspace = resolve(workspaceRoot)
+  const trace: FileEdit[] = []
+  let nextTurn = 1
+
+  return {
+    async recordSuccessfulWrite(filePath: string): Promise<ObserverUpdate> {
+      const absolutePath = resolveWorkspacePath(workspace, filePath)
+      const content = await readFile(absolutePath, 'utf8')
+      const edit: FileEdit = {
+        turn: nextTurn,
+        file: filePath,
+        content,
       }
-      emitUpdate(complete)
-
+      nextTurn += 1
+      trace.push(edit)
       return {
-        trace: observer.trace,
-        signal,
-        outputText: response.output_text,
+        edit,
+        trace: [...trace],
+        signal: detectLoop(trace),
       }
-    }
-
-    const outputs: ResponseInputItem[] = []
-
-    for (const call of functionCalls) {
-      const output = await executeToolCall(call, workspace, observer, emitUpdate)
-      outputs.push({
-        type: 'function_call_output',
-        call_id: call.call_id,
-        output: JSON.stringify(output),
-      })
-    }
-
-    response = await openai.responses.create({
-      model,
-      instructions: SYSTEM_INSTRUCTIONS,
-      previous_response_id: response.id,
-      input: outputs,
-      tools: agentTools,
-      tool_choice: 'auto',
-      parallel_tool_calls: false,
-    })
+    },
   }
-
-  throw new Error(`Agent exceeded the ${MAX_TOOL_ROUNDS}-round tool limit.`)
 }
 
-async function executeToolCall(
-  call: ResponseFunctionToolCall,
-  workspace: WorkspaceTools,
-  observer: AgentObserver,
-  onUpdate?: (update: RunUpdate) => void,
-): Promise<Record<string, unknown>> {
-  try {
-    const args = parseArguments(call.arguments)
+export function createScriptedModel(writes: Array<{ path: string; content: string }>): AgentModel {
+  let index = 0
 
-    switch (call.name) {
-      case 'list_files':
-        assertExactKeys(args, [])
-        return { ok: true, files: await workspace.listFiles() }
-      case 'read_file': {
-        assertExactKeys(args, ['path'])
-        const file = await workspace.readFile(readString(args, 'path'))
-        return { ok: true, ...file }
-      }
-      case 'write_file': {
-        assertExactKeys(args, ['path', 'content'])
-        const write = await workspace.writeFile(
-          readString(args, 'path'),
-          readString(args, 'content'),
-        )
-        const update = await observer.recordSuccessfulWrite(write.path)
-        onUpdate?.({ type: 'file_edit', edit: update.edit, trace: update.trace })
-
-        if (update.signal) {
-          onUpdate?.({
-            type: 'loop_detected',
-            signal: update.signal,
-            trace: update.trace,
-          })
-        }
-
-        return {
-          ok: true,
-          ...write,
-          loopDetected: update.signal !== null,
-        }
-      }
-      default:
-        return { ok: false, error: `Unknown tool: ${call.name}` }
+  const nextTurn = (): AgentTurn => {
+    const write = writes[index]
+    index += 1
+    if (!write) {
+      return { type: 'done' }
     }
-  } catch (error: unknown) {
+
     return {
-      ok: false,
-      error: error instanceof Error ? error.message : 'Tool execution failed.',
+      type: 'function_calls',
+      calls: [
+        {
+          callId: `write_${index}`,
+          name: 'write_file',
+          arguments: { path: write.path, content: write.content },
+        },
+      ],
     }
   }
-}
 
-function isFunctionCall(item: Response['output'][number]): item is ResponseFunctionToolCall {
-  return item.type === 'function_call'
-}
-
-function parseArguments(argumentsJson: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(argumentsJson)
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error('Tool arguments must be a JSON object.')
-  }
-  return parsed as Record<string, unknown>
-}
-
-function assertExactKeys(args: Record<string, unknown>, allowed: string[]): void {
-  const unexpected = Object.keys(args).filter((key) => !allowed.includes(key))
-  const missing = allowed.filter((key) => !(key in args))
-
-  if (unexpected.length || missing.length) {
-    throw new Error('Tool arguments do not match the required schema.')
+  return {
+    async start() {
+      return nextTurn()
+    },
+    async continue() {
+      return nextTurn()
+    },
   }
 }
 
-function readString(args: Record<string, unknown>, key: string): string {
-  const value = args[key]
-  if (typeof value !== 'string') {
-    throw new Error(`${key} must be a string.`)
-  }
-  return value
+function writesForScenario(scenario: DemoScenario): Array<{ path: string; content: string }> {
+  const edits = scenario === 'healthy' ? healthyEdits : loopingEdits
+  return edits.map((edit) => ({ path: edit.file, content: edit.content }))
 }
 
-function assertCompletedResponse(response: Response): void {
-  if (response.status === 'completed') {
-    return
+export async function* runAgent(options: {
+  prompt: string
+  model: AgentModel
+  observer: AgentObserver
+  workspace: string
+}): AsyncGenerator<RunUpdate> {
+  const tools = createSandboxTools(options.workspace)
+  let turn = await options.model.start(options.prompt)
+  let lastTrace: FileEdit[] = []
+  let lastSignal: LoopSignal | null = null
+
+  while (turn.type === 'function_calls') {
+    const outputs: FunctionCallOutput[] = []
+
+    for (const call of turn.calls) {
+      if (!isFileToolName(call.name)) {
+        outputs.push({
+          callId: call.callId,
+          output: `Unsupported tool: ${call.name}`,
+        })
+        continue
+      }
+
+      const result = await tools.execute(call)
+      outputs.push({ callId: call.callId, output: result.output })
+
+      if (result.kind !== 'write_success') {
+        continue
+      }
+
+      const observed = await options.observer.recordSuccessfulWrite(result.relativePath)
+      lastTrace = observed.trace
+      lastSignal = observed.signal
+      yield { type: 'file_edit', edit: observed.edit, trace: observed.trace }
+
+      if (observed.signal) {
+        yield { type: 'loop_detected', signal: observed.signal, trace: observed.trace }
+      }
+    }
+
+    turn = await options.model.continue(outputs)
   }
 
-  const detail =
-    response.error?.message ?? response.incomplete_details?.reason ?? response.status
-  throw new Error(`OpenAI response did not complete: ${detail}`)
+  yield { type: 'run_complete', trace: lastTrace, signal: lastSignal }
+}
+
+export async function collectRunUpdates(
+  run: AsyncIterable<RunUpdate>,
+): Promise<RunUpdate[]> {
+  const updates: RunUpdate[] = []
+  for await (const update of run) {
+    updates.push(update)
+  }
+  return updates
+}
+
+export function createDemoRunner(options: {
+  workspace: string
+  scenario?: DemoScenario
+  observer?: AgentObserver
+  model?: AgentModel
+}): AgentRunner {
+  const scenario = options.scenario ?? 'looping'
+  const observer = options.observer ?? createDiskObserver(options.workspace)
+  const model = options.model ?? createScriptedModel(writesForScenario(scenario))
+
+  return {
+    run(prompt = '') {
+      return runAgent({
+        prompt,
+        model,
+        observer,
+        workspace: options.workspace,
+      })
+    },
+  }
+}
+
+export async function buildRunApiResult(
+  prompt: unknown,
+  runner: AgentRunner,
+): Promise<RunApiResult> {
+  if (typeof prompt !== 'string' || prompt.trim() === '') {
+    return {
+      status: 400,
+      body: {
+        error: {
+          code: 'INVALID_PROMPT',
+          message: 'Provide a prompt string to start an agent run.',
+        },
+      },
+    }
+  }
+
+  try {
+    const updates = await collectRunUpdates(runner.run(prompt))
+    return { status: 200, body: { updates } }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'The agent run failed.'
+    return {
+      status: 500,
+      body: {
+        error: {
+          code: 'RUN_FAILED',
+          message,
+        },
+      },
+    }
+  }
 }
