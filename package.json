@@ -16,6 +16,6 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
-    "openai": "^7.5.0"
+    "openai": "^6.49.0"
   }
 }

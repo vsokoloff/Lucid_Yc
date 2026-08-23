@@ -1,8 +1,13 @@
 import { createServer } from 'node:http'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { runOpenAIAgent } from './openai-agent-runner.ts'
-import type { RunUpdate } from './run-updates.ts'
+import {
+  collectRunUpdates,
+  createDiskObserver,
+  runAgent,
+  type RunUpdate,
+} from './agent-runner.ts'
+import { createOpenAIModel } from './openai-runner.ts'
 
 const port = Number(process.env.LUCID_AGENT_PORT ?? 3001)
 const workspaceBase = resolve(process.env.LUCID_DEMO_WORKSPACE ?? '.lucid-workspace')
@@ -25,14 +30,27 @@ const server = createServer(async (request, response) => {
 
     await mkdir(workspaceBase, { recursive: true })
     runWorkspace = await mkdtemp(join(workspaceBase, 'run-'))
-    const updates: RunUpdate[] = []
-    const result = await runOpenAIAgent({
-      prompt,
-      workspaceRoot: runWorkspace,
-      onUpdate: (update) => updates.push(update),
-    })
+    const updates: RunUpdate[] = await collectRunUpdates(
+      runAgent({
+        prompt,
+        model: createOpenAIModel(),
+        observer: createDiskObserver(runWorkspace),
+        workspace: runWorkspace,
+      }),
+    )
+    let completion: Extract<RunUpdate, { type: 'run_complete' }> | undefined
+    for (const update of updates) {
+      if (update.type === 'run_complete') {
+        completion = update
+      }
+    }
 
-    sendJson(response, 200, { updates, result })
+    sendJson(response, 200, {
+      updates,
+      result: completion
+        ? { trace: completion.trace, signal: completion.signal }
+        : { trace: [], signal: null },
+    })
   } catch (error: unknown) {
     console.error('Lucid agent run failed.', error)
     sendJson(response, 500, {

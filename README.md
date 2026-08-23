@@ -48,6 +48,27 @@ The website uses the same deterministic fixtures and `detectLoop()` function as 
 PORT=4173 npm run web
 ```
 
+## Use the live OpenAI agent
+
+The fixture demos, website, and test suite do **not** require an OpenAI key. Only a command that sends a real prompt to OpenAI needs the following setup.
+
+Create a local `.env` file in the repository root. It is ignored by Git and must never be committed:
+
+```text
+OPENAI_API_KEY=your_openai_api_key
+OPENAI_MODEL=gpt-5.6
+```
+
+Before running a live OpenAI command, load those values into the current terminal session:
+
+```sh
+set -a
+source .env
+set +a
+```
+
+Run those three commands once for each new terminal session. Node does not load `.env` files automatically in this project. The live agent writes only inside an ignored `.lucid-workspace/` sandbox, then feeds the resulting file states into Lucid's existing observer and loop detector.
+
 ## Run the tests
 
 ```sh
