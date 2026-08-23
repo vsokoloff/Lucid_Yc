@@ -4,7 +4,10 @@ import { platform } from 'node:os'
 import { detectLoop } from './detect-loop.ts'
 import { healthyEdits, loopingEdits } from './demo-fixture.ts'
 import { printDemo } from './display.ts'
+import { loadLocalEnv } from './consult.ts'
 import { configuredPort, startLucidWebsite } from './web-server.ts'
+
+await loadLocalEnv()
 
 const useHealthyFixture = process.argv.includes('--healthy')
 const fixture = useHealthyFixture ? 'healthy' : 'looping'
@@ -31,7 +34,7 @@ let url: string
 try {
   ;({ url } = await startLucidWebsite())
   console.log()
-  console.log(`Clinical record: ${url}/?fixture=${fixture}`)
+  console.log(`Clinical visit: ${url}`)
   console.log('Press Ctrl+C to stop the website.')
 } catch (error) {
   if (!isAddressInUse(error)) {
@@ -40,8 +43,7 @@ try {
 
   url = `http://127.0.0.1:${configuredPort()}`
   console.log()
-  console.log(`Clinical record already running: ${url}/?fixture=${fixture}`)
+  console.log(`Clinical visit already running: ${url}`)
 }
 
-const demoUrl = `${url}/?fixture=${fixture}`
-openInBrowser(demoUrl)
+openInBrowser(url)

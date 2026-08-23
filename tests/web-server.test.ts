@@ -67,13 +67,14 @@ test('returns a helpful API error for an invalid fixture', () => {
 
 test('serves the clinical HTML record and looping trace', async () => {
   const { url, server } = await startLucidWebsite({ port: 0 })
+  const previousKey = process.env.OPENAI_API_KEY
 
   try {
     const page = await fetch(`${url}/?fixture=looping`)
     const html = await page.text()
     assert.equal(page.status, 200)
     assert.match(page.headers.get('content-type') ?? '', /text\/html/)
-    assert.match(html, /Agent trace review/)
+    assert.match(html, /Check in Auth writer/)
     assert.match(html, /<script type="module" src="\/app.js">/)
 
     const trace = await fetch(`${url}/api/trace?fixture=looping`)
@@ -81,7 +82,24 @@ test('serves the clinical HTML record and looping trace', async () => {
     assert.equal(trace.status, 200)
     assert.equal(body.fixture, 'looping')
     assert.equal(body.diagnosis.status, 'critical')
+
+    delete process.env.OPENAI_API_KEY
+    const consult = await fetch(`${url}/api/consult`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'Why is this a loop?' }),
+    })
+    const answer = await consult.json()
+    assert.equal(consult.status, 200)
+    assert.equal(answer.agent, 'Lucid clinician')
+    assert.match(answer.reply, /File-state loop/)
+    assert.equal(answer.source, 'chart')
   } finally {
+    if (previousKey !== undefined) {
+      process.env.OPENAI_API_KEY = previousKey
+    } else {
+      delete process.env.OPENAI_API_KEY
+    }
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()))
     })

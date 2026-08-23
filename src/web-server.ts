@@ -9,6 +9,7 @@ import {
   defaultAgentRoomPath,
   validateAgentMessage,
 } from './agent-room.ts'
+import { answerConsult, loadLocalEnv, readConsultQuestion } from './consult.ts'
 import { healthyEdits, loopingEdits } from './demo-fixture.ts'
 import { detectLoop } from './detect-loop.ts'
 import type { FileEdit, LoopSignal } from './types.ts'
@@ -273,6 +274,77 @@ async function handleRoomRequest(
   })
 }
 
+function chartFromTrace(trace: TraceResponse) {
+  return {
+    caseId: trace.caseId,
+    patient: 'Auth writer',
+    status: trace.diagnosis.status,
+    name: trace.diagnosis.name,
+    summary: trace.diagnosis.summary,
+    file: trace.diagnosis.file,
+    evidence: trace.edits
+      .filter((edit) => trace.diagnosis.evidenceTurns.includes(edit.turn) || trace.diagnosis.status === 'clear')
+      .map((edit) => ({
+        turn: edit.turn,
+        file: edit.file,
+        content: edit.content,
+        shortHash: edit.shortHash,
+      })),
+  }
+}
+
+async function handleConsultRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  if (request.method !== 'POST') {
+    response.setHeader('Allow', 'POST')
+    sendJson(response, 405, {
+      error: {
+        code: 'METHOD_NOT_ALLOWED',
+        message: 'Diagnosis chat supports POST requests.',
+      },
+    })
+    return
+  }
+
+  const body = await readJsonBody(request)
+  if (!body.ok) {
+    sendJson(response, body.status, {
+      error: { code: body.code, message: body.message },
+    })
+    return
+  }
+
+  const question = readConsultQuestion(body.value)
+  if (!question.ok) {
+    sendJson(response, 400, {
+      error: { code: 'INVALID_QUESTION', message: question.message },
+    })
+    return
+  }
+
+  const requestedFixture =
+    typeof body.value === 'object' &&
+    body.value !== null &&
+    typeof (body.value as { fixture?: unknown }).fixture === 'string'
+      ? (body.value as { fixture: string }).fixture
+      : 'looping'
+  const fixture = parseFixtureName(requestedFixture)
+  if (!fixture) {
+    sendJson(response, 400, {
+      error: {
+        code: 'INVALID_FIXTURE',
+        message: 'Diagnosis chat can only use the looping or healthy visit.',
+      },
+    })
+    return
+  }
+
+  const reply = await answerConsult(question.question, chartFromTrace(buildTraceResponse(fixture)))
+  sendJson(response, 200, reply)
+}
+
 async function sendStaticFile(
   response: ServerResponse,
   route: string,
@@ -302,6 +374,11 @@ export async function handleWebRequest(
   try {
     if (url.pathname === '/api/room/messages') {
       await handleRoomRequest(request, response, url, roomStore)
+      return
+    }
+
+    if (url.pathname === '/api/consult') {
+      await handleConsultRequest(request, response)
       return
     }
 
@@ -395,6 +472,7 @@ function isDirectRun(): boolean {
 }
 
 if (isDirectRun()) {
+  await loadLocalEnv()
   const { url } = await startLucidWebsite()
   console.log(`Lucid clinical record: ${url}`)
 }

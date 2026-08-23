@@ -1,38 +1,37 @@
-const record = document.querySelector('#clinical-record')
-const traceList = document.querySelector('#trace-list')
-const diagnosisContent = document.querySelector('#diagnosis-content')
-const entryCount = document.querySelector('#entry-count')
-const caseId = document.querySelector('#case-id')
+const stages = ['checkin', 'diagnose', 'evidence', 'folder', 'ask']
+const stepButtons = [...document.querySelectorAll('[data-step]')]
+const visitStatus = document.querySelector('#visit-status')
 const errorNotice = document.querySelector('#error-notice')
-const traceButtons = [...document.querySelectorAll('[data-fixture]')]
-const workspaceTabs = [...document.querySelectorAll('[data-view]')]
-const caseSelector = document.querySelector('#case-selector')
-const agentRoom = document.querySelector('#agent-room')
-const unreadCount = document.querySelector('#unread-count')
-const connectionDot = document.querySelector('#connection-dot')
-const connectionLabel = document.querySelector('#connection-label')
-const memberList = document.querySelector('#member-list')
-const memberCount = document.querySelector('#member-count')
-const messageCount = document.querySelector('#message-count')
+const checkInButton = document.querySelector('#check-in-button')
+const seeFileButton = document.querySelector('#see-file-button')
+const fileChartButton = document.querySelector('#file-chart-button')
+const askButton = document.querySelector('#ask-button')
+const examStatus = document.querySelector('#exam-status')
+const reviewState = document.querySelector('#review-state')
+const diagnosisContent = document.querySelector('#diagnosis-content')
+const traceList = document.querySelector('#trace-list')
+const entryCount = document.querySelector('#entry-count')
+const evidenceContent = document.querySelector('#evidence-content')
+const folderList = document.querySelector('#folder-list')
+const folderCount = document.querySelector('#folder-count')
+const folderNotice = document.querySelector('#folder-notice')
+const chatSummary = document.querySelector('#chat-diagnosis-summary')
+const chatFacts = document.querySelector('#chat-context-facts')
 const messageScroll = document.querySelector('#message-scroll')
 const messageList = document.querySelector('#message-list')
 const roomEmpty = document.querySelector('#room-empty')
-const messageForm = document.querySelector('#message-form')
-const agentName = document.querySelector('#agent-name')
-const messageKind = document.querySelector('#message-kind')
-const messageText = document.querySelector('#message-text')
+const messageCount = document.querySelector('#message-count')
+const consultForm = document.querySelector('#consult-form')
+const consultText = document.querySelector('#consult-text')
 const composerStatus = document.querySelector('#composer-status')
-const replyBanner = document.querySelector('#reply-banner')
-const replyLabel = document.querySelector('#reply-label')
-const cancelReply = document.querySelector('#cancel-reply')
 
-let activeView = 'trace'
-let roomCursor = 0
-let roomMessages = []
-let roomInitialized = false
-let roomPollInFlight = false
-let unreadMessages = 0
-let replyTo = null
+const FOLDER_KEY = 'lucid-medical-folder'
+const PATIENT = 'Auth writer'
+
+let currentStep = 'checkin'
+let unlocked = new Set(['checkin'])
+let currentTrace = null
+let chatMessages = []
 
 const createElement = (tag, className, text) => {
   const element = document.createElement(tag)
@@ -47,82 +46,39 @@ const roleLabel = (role) => {
   return 'Observed'
 }
 
-const updateUnreadCount = () => {
-  unreadCount.textContent = String(unreadMessages)
-  unreadCount.hidden = unreadMessages === 0
+const visitLabel = {
+  checkin: 'Waiting',
+  diagnose: 'Examining',
+  evidence: 'Medical file',
+  folder: 'Filed',
+  ask: 'Asking',
 }
 
-const switchWorkspace = (view, updateUrl = true) => {
-  activeView = view === 'room' ? 'room' : 'trace'
-  const showRoom = activeView === 'room'
-  record.hidden = showRoom
-  caseSelector.hidden = showRoom
-  agentRoom.hidden = !showRoom
-
-  workspaceTabs.forEach((tab) => {
-    const isActive = tab.dataset.view === activeView
-    tab.classList.toggle('is-active', isActive)
-    tab.setAttribute('aria-selected', String(isActive))
-    tab.tabIndex = isActive ? 0 : -1
+const showStage = (step) => {
+  currentStep = step
+  visitStatus.textContent = visitLabel[step]
+  document.querySelectorAll('[data-stage]').forEach((stage) => {
+    stage.hidden = stage.dataset.stage !== step
   })
 
-  if (showRoom) {
-    unreadMessages = 0
-    updateUnreadCount()
-  }
+  stepButtons.forEach((button) => {
+    const name = button.dataset.step
+    const isCurrent = name === step
+    const isOpen = unlocked.has(name)
+    button.classList.toggle('is-current', isCurrent)
+    button.classList.toggle('is-done', isOpen && !isCurrent && stages.indexOf(name) < stages.indexOf(step))
+    button.disabled = !isOpen
+    if (isCurrent) button.setAttribute('aria-current', 'step')
+    else button.removeAttribute('aria-current')
+  })
 
-  if (updateUrl) {
-    const url = new URL(window.location.href)
-    if (showRoom) url.searchParams.set('view', 'room')
-    else url.searchParams.delete('view')
-    window.history.replaceState({}, '', url)
-  }
+  const url = new URL(window.location.href)
+  url.searchParams.set('step', step)
+  window.history.replaceState({}, '', url)
 }
 
-const renderActivity = (trace) => {
-  const edits = trace.edits
-  traceList.replaceChildren()
-  entryCount.textContent = `${edits.length} recorded ${edits.length === 1 ? 'edit' : 'edits'}`
-
-  edits.forEach((edit, index) => {
-    const item = createElement('li', 'trace-entry')
-    item.classList.add(`trace-entry--${edit.evidenceRole ?? 'observed'}`)
-    if (
-      edit.file === trace.diagnosis.file &&
-      trace.diagnosis.evidenceTurns.includes(edit.turn)
-    ) {
-      item.classList.add('trace-entry--evidence-path')
-    }
-    item.style.setProperty('--entry-index', index)
-
-    const turn = createElement('div', 'turn-index')
-    turn.append(
-      createElement('span', '', 'Turn'),
-      createElement('strong', '', String(edit.turn).padStart(2, '0')),
-    )
-
-    const marker = createElement('div', 'trace-marker')
-    marker.setAttribute('aria-hidden', 'true')
-
-    const note = createElement('article', 'trace-note')
-    const noteHeader = createElement('header', 'trace-note__header')
-    noteHeader.append(
-      createElement('strong', 'file-name', edit.file),
-      createElement('span', 'evidence-label', roleLabel(edit.evidenceRole)),
-    )
-
-    const code = createElement('code', 'edit-content', edit.content)
-
-    const hash = createElement('p', 'hash-line')
-    hash.append(
-      createElement('span', '', 'State hash'),
-      createElement('code', '', edit.shortHash),
-    )
-
-    note.append(noteHeader, code, hash)
-    item.append(turn, marker, note)
-    traceList.append(item)
-  })
+const unlock = (step) => {
+  unlocked.add(step)
 }
 
 const createDetail = (label, value) => {
@@ -131,48 +87,10 @@ const createDetail = (label, value) => {
   return wrapper
 }
 
-const renderEvidence = (trace) => {
-  const diagnosis = trace.diagnosis
-  const section = createElement('section', 'evidence-section')
-  section.append(
-    createElement('p', 'section-label', 'Supporting evidence'),
-    createElement('h3', '', 'Recorded state sequence'),
-  )
-
-  const list = createElement('ol', 'evidence-chain')
-  const evidenceEdits = trace.edits.filter(
-    (edit) =>
-      edit.file === diagnosis.file && diagnosis.evidenceTurns.includes(edit.turn),
-  )
-
-  evidenceEdits.forEach((edit) => {
-    const item = createElement('li', 'evidence-entry')
-    if (edit.evidenceRole) item.classList.add(`evidence-entry--${edit.evidenceRole}`)
-
-    const heading = createElement('div', 'evidence-entry__heading')
-    heading.append(
-      createElement('span', '', `Turn ${edit.turn}`),
-      createElement('code', '', edit.shortHash),
-    )
-    item.append(heading, createElement('code', 'evidence-code', edit.content))
-    list.append(item)
-  })
-
-  const hash = createElement('p', 'full-hash')
-  hash.append(
-    createElement('span', '', 'Matching SHA-256'),
-    createElement('code', '', diagnosis.hash),
-  )
-
-  section.append(list, hash)
-  return section
-}
-
 const renderDiagnosis = (trace) => {
   diagnosisContent.replaceChildren()
   const diagnosis = trace.diagnosis
   const isCritical = diagnosis.status === 'critical'
-
   const finding = createElement('section', `finding finding--${diagnosis.status}`)
   const status = createElement(
     'p',
@@ -180,7 +98,6 @@ const renderDiagnosis = (trace) => {
     isCritical ? 'Critical finding' : 'No anomaly found',
   )
   status.prepend(createElement('span', 'status-symbol', isCritical ? '!' : '✓'))
-
   finding.append(
     status,
     createElement('h3', '', diagnosis.name),
@@ -188,54 +105,134 @@ const renderDiagnosis = (trace) => {
   )
 
   const details = createElement('dl', 'diagnosis-details')
-  if (isCritical) {
-    details.append(
-      createDetail('Affected file', diagnosis.file),
-      createDetail('First recorded', `Turn ${diagnosis.firstSeenTurn}`),
-      createDetail('Repeated at', `Turn ${diagnosis.repeatedAtTurn}`),
-      createDetail('Match type', 'Exact content'),
+  details.append(
+    createDetail('Patient', PATIENT),
+    createDetail('Affected file', diagnosis.file ?? 'auth.py'),
+    createDetail(
+      isCritical ? 'Repeated at' : 'Result',
+      isCritical ? `Turn ${diagnosis.repeatedAtTurn}` : 'Clear',
+    ),
+  )
+  diagnosisContent.append(finding, details)
+}
+
+const renderMedicalFile = (trace) => {
+  const edits = trace.edits
+  traceList.replaceChildren()
+  entryCount.textContent = `${edits.length} recorded ${edits.length === 1 ? 'edit' : 'edits'}`
+
+  edits.forEach((edit, index) => {
+    const item = createElement('li', 'trace-entry')
+    item.classList.add(`trace-entry--${edit.evidenceRole ?? 'observed'}`)
+    if (trace.diagnosis.evidenceTurns.includes(edit.turn)) {
+      item.classList.add('trace-entry--evidence-path')
+    }
+    item.style.setProperty('--entry-index', index)
+
+    const turn = createElement('div', 'turn-index')
+    turn.append(createElement('span', '', 'Turn'), createElement('strong', '', String(edit.turn).padStart(2, '0')))
+
+    const note = createElement('article', 'trace-note')
+    const noteHeader = createElement('header', 'trace-note__header')
+    noteHeader.append(
+      createElement('strong', 'file-name', edit.file),
+      createElement('span', 'evidence-label', roleLabel(edit.evidenceRole)),
     )
-  } else {
-    details.append(
-      createDetail('Files reviewed', String(new Set(trace.edits.map((edit) => edit.file)).size)),
-      createDetail('States reviewed', String(trace.edits.length)),
-      createDetail('Repeated states', '0'),
-      createDetail('Result', 'Clear'),
-    )
+    const hash = createElement('p', 'hash-line')
+    hash.append(createElement('span', '', 'State hash'), createElement('code', '', edit.shortHash))
+    note.append(noteHeader, createElement('code', 'edit-content', edit.content), hash)
+
+    const marker = createElement('div', 'trace-marker')
+    marker.setAttribute('aria-hidden', 'true')
+    item.append(turn, marker, note)
+    traceList.append(item)
+  })
+
+  evidenceContent.replaceChildren()
+  if (trace.diagnosis.status !== 'critical') {
+    evidenceContent.append(createElement('p', '', 'Every recorded state is unique. Nothing was repeated.'))
+    return
   }
 
-  diagnosisContent.append(finding, details)
+  const list = createElement('ol', 'evidence-chain')
+  edits
+    .filter((edit) => trace.diagnosis.evidenceTurns.includes(edit.turn))
+    .forEach((edit) => {
+      const item = createElement('li', 'evidence-entry')
+      if (edit.evidenceRole) item.classList.add(`evidence-entry--${edit.evidenceRole}`)
+      const heading = createElement('div', 'evidence-entry__heading')
+      heading.append(createElement('span', '', `Turn ${edit.turn}`), createElement('code', '', edit.shortHash))
+      item.append(heading, createElement('code', 'evidence-code', edit.content))
+      list.append(item)
+    })
 
-  if (isCritical) {
-    diagnosisContent.append(renderEvidence(trace))
-  } else {
-    const clearNote = createElement('section', 'clear-note')
-    clearNote.append(
-      createElement('p', 'section-label', 'Review note'),
-      createElement('h3', '', 'All states are distinct'),
-      createElement(
-        'p',
-        '',
-        'The agent continued forward without returning this file to a state it had already tried.',
-      ),
-    )
-    diagnosisContent.append(clearNote)
+  const hash = createElement('p', 'full-hash')
+  hash.append(createElement('span', '', 'Matching SHA-256'), createElement('code', '', trace.diagnosis.hash))
+  evidenceContent.append(list, hash)
+}
+
+const readFolder = () => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(FOLDER_KEY) ?? '[]')
+    return Array.isArray(stored) ? stored : []
+  } catch {
+    return []
   }
 }
 
-const setActiveFixture = (fixture) => {
-  traceButtons.forEach((button) => {
-    const isActive = button.dataset.fixture === fixture
-    button.classList.toggle('is-active', isActive)
-    button.setAttribute('aria-pressed', String(isActive))
+const writeFolder = (charts) => {
+  localStorage.setItem(FOLDER_KEY, JSON.stringify(charts))
+}
+
+const renderFolder = () => {
+  const charts = readFolder()
+  folderCount.textContent = `${charts.length} ${charts.length === 1 ? 'chart' : 'charts'}`
+  folderList.replaceChildren()
+
+  if (charts.length === 0) {
+    folderList.append(createElement('li', 'folder-empty', 'No charts have been filed yet.'))
+    return
+  }
+
+  charts.forEach((chart) => {
+    const item = createElement('li', 'folder-chart')
+    item.append(
+      createElement('strong', '', chart.diagnosis),
+      createElement('span', '', `${chart.caseId} · ${chart.file}`),
+      createElement('small', '', `Filed ${new Date(chart.filedAt).toLocaleString()}`),
+    )
+    folderList.append(item)
   })
 }
 
-const messageKindLabel = (kind) => {
-  if (kind === 'status') return 'Status update'
-  if (kind === 'question') return 'Question'
-  if (kind === 'handoff') return 'Handoff'
-  return 'Message'
+const fileCurrentChart = () => {
+  if (!currentTrace) return
+  const chart = {
+    caseId: currentTrace.caseId,
+    patient: PATIENT,
+    file: currentTrace.diagnosis.file ?? 'auth.py',
+    diagnosis: currentTrace.diagnosis.name,
+    summary: currentTrace.diagnosis.summary,
+    filedAt: new Date().toISOString(),
+  }
+  const charts = readFolder().filter((entry) => entry.caseId !== chart.caseId)
+  charts.unshift(chart)
+  writeFolder(charts)
+  renderFolder()
+  folderNotice.querySelector('h2').textContent = `${PATIENT}’s chart is filed`
+}
+
+const renderChatContext = () => {
+  if (!currentTrace) return
+  const diagnosis = currentTrace.diagnosis
+  chatSummary.textContent = diagnosis.summary
+  chatFacts.replaceChildren()
+  chatFacts.append(
+    createDetail('Patient', PATIENT),
+    createDetail('Diagnosis', diagnosis.name),
+    createDetail('File', diagnosis.file ?? 'auth.py'),
+    createDetail('Case', currentTrace.caseId),
+  )
 }
 
 const agentInitials = (name) =>
@@ -246,232 +243,123 @@ const agentInitials = (name) =>
     .map((part) => part[0]?.toUpperCase())
     .join('')
 
-const agentHue = (name) =>
-  [...name].reduce((total, character) => total + character.charCodeAt(0), 0) % 360
-
-const formatMessageTime = (timestamp) =>
-  new Intl.DateTimeFormat([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(new Date(timestamp))
-
-const setReplyTarget = (message) => {
-  replyTo = message.id
-  replyLabel.textContent = `Replying to ${message.agent} · message ${message.id}`
-  replyBanner.hidden = false
-  messageText.focus()
-}
-
-const clearReplyTarget = () => {
-  replyTo = null
-  replyBanner.hidden = true
-  replyLabel.textContent = ''
-}
-
-const renderMembers = () => {
-  const agents = [...new Set(roomMessages.map((message) => message.agent))]
-    .sort((left, right) => left.localeCompare(right))
-
-  memberCount.textContent = String(agents.length)
-  memberList.replaceChildren()
-
-  if (agents.length === 0) {
-    memberList.append(createElement('li', 'member-empty', 'Waiting for the first agent update.'))
-    return
-  }
-
-  agents.forEach((agent) => {
-    const item = createElement('li', 'member-item')
-    const avatar = createElement('span', 'member-avatar', agentInitials(agent))
-    avatar.style.setProperty('--agent-hue', agentHue(agent))
-    const details = createElement('span', 'member-details')
-    details.append(
-      createElement('strong', '', agent),
-      createElement('small', '', 'Connected through room'),
-    )
-    item.append(avatar, details, createElement('span', 'member-online', 'Active'))
-    memberList.append(item)
-  })
-}
-
-const renderMessages = () => {
-  const shouldFollow =
-    messageScroll.scrollHeight - messageScroll.scrollTop - messageScroll.clientHeight < 120
-
+const renderChat = () => {
   messageList.replaceChildren()
-  roomEmpty.hidden = roomMessages.length > 0
-  messageCount.textContent = `${roomMessages.length} ${roomMessages.length === 1 ? 'message' : 'messages'}`
+  roomEmpty.hidden = chatMessages.length > 0
+  messageCount.textContent = `${chatMessages.length} ${chatMessages.length === 1 ? 'message' : 'messages'}`
 
-  const messagesById = new Map(roomMessages.map((message) => [message.id, message]))
-
-  roomMessages.forEach((message) => {
+  chatMessages.forEach((message) => {
     const item = createElement('li', `room-message room-message--${message.kind}`)
-    item.dataset.messageId = String(message.id)
-
     const avatar = createElement('span', 'message-avatar', agentInitials(message.agent))
-    avatar.style.setProperty('--agent-hue', agentHue(message.agent))
-
     const content = createElement('article', 'message-content')
     const header = createElement('header', 'message-header')
-    const identity = createElement('div', 'message-identity')
-    identity.append(
-      createElement('strong', '', message.agent),
-      createElement('span', `message-kind message-kind--${message.kind}`, messageKindLabel(message.kind)),
-    )
-
-    const time = createElement('time', '', formatMessageTime(message.createdAt))
-    time.dateTime = message.createdAt
-    header.append(identity, time)
-
-    if (message.replyTo !== null) {
-      const original = messagesById.get(message.replyTo)
-      content.append(
-        createElement(
-          'p',
-          'reply-reference',
-          original
-            ? `Reply to ${original.agent}: ${original.text}`
-            : `Reply to message ${message.replyTo}`,
-        ),
-      )
-    }
-
-    const body = createElement('p', 'message-body', message.text)
-    const actions = createElement('div', 'message-actions')
-    const replyButton = createElement('button', 'reply-button', 'Reply')
-    replyButton.type = 'button'
-    replyButton.addEventListener('click', () => setReplyTarget(message))
-    actions.append(createElement('span', '', `#${message.id}`), replyButton)
-
-    content.append(header, body, actions)
+    header.append(createElement('strong', '', message.agent), createElement('span', 'message-kind', message.role))
+    content.append(header, createElement('p', 'message-body', message.text))
     item.append(avatar, content)
     messageList.append(item)
   })
 
-  renderMembers()
-
-  if (shouldFollow || !roomInitialized) {
-    messageScroll.scrollTop = messageScroll.scrollHeight
-  }
+  messageScroll.scrollTop = messageScroll.scrollHeight
 }
 
-const setRoomConnection = (connected) => {
-  connectionDot.classList.toggle('is-connected', connected)
-  connectionLabel.textContent = connected ? 'Room connected' : 'Room unavailable'
-}
-
-const loadRoomMessages = async (reset = false) => {
-  if (roomPollInFlight) return
-  roomPollInFlight = true
-
-  try {
-    const after = reset ? 0 : roomCursor
-    const response = await fetch(`/api/room/messages?after=${after}`)
-    if (!response.ok) throw new Error(`Room request failed with ${response.status}`)
-
-    const payload = await response.json()
-    const knownIds = new Set(reset ? [] : roomMessages.map((message) => message.id))
-    const incoming = payload.messages.filter((message) => !knownIds.has(message.id))
-
-    if (reset) roomMessages = []
-    roomMessages.push(...incoming)
-    roomMessages.sort((left, right) => left.id - right.id)
-    roomCursor = payload.cursor
-
-    if (roomInitialized && activeView !== 'room' && incoming.length > 0) {
-      unreadMessages += incoming.length
-      updateUnreadCount()
-    }
-
-    renderMessages()
-    roomInitialized = true
-    setRoomConnection(true)
-  } catch (error) {
-    console.error(error)
-    setRoomConnection(false)
-  } finally {
-    roomPollInFlight = false
-  }
-}
-
-const loadTrace = async (fixture) => {
-  record.setAttribute('aria-busy', 'true')
+const diagnoseAgent = async () => {
   errorNotice.hidden = true
-  setActiveFixture(fixture)
+  examStatus.hidden = false
+  seeFileButton.hidden = true
+  reviewState.textContent = 'In progress'
+  diagnosisContent.replaceChildren(createElement('p', 'visit-copy', 'Comparing hashed file states…'))
 
   try {
-    const response = await fetch(`/api/trace?fixture=${encodeURIComponent(fixture)}`)
-    if (!response.ok) throw new Error(`Trace request failed with ${response.status}`)
-
-    const trace = await response.json()
-    caseId.textContent = trace.caseId
-    renderActivity(trace)
-    renderDiagnosis(trace)
-
-    const url = new URL(window.location.href)
-    url.searchParams.set('fixture', fixture)
-    window.history.replaceState({}, '', url)
+    const response = await fetch('/api/trace?fixture=looping')
+    if (!response.ok) throw new Error(`Diagnosis failed with ${response.status}`)
+    currentTrace = await response.json()
+    renderDiagnosis(currentTrace)
+    renderMedicalFile(currentTrace)
+    renderChatContext()
+    examStatus.hidden = true
+    reviewState.textContent = 'Diagnosed'
+    seeFileButton.hidden = false
+    unlock('evidence')
   } catch (error) {
     console.error(error)
     errorNotice.hidden = false
-  } finally {
-    record.setAttribute('aria-busy', 'false')
+    reviewState.textContent = 'Interrupted'
   }
 }
 
-traceButtons.forEach((button) => {
-  button.addEventListener('click', () => loadTrace(button.dataset.fixture))
+checkInButton.addEventListener('click', async () => {
+  checkInButton.disabled = true
+  unlock('diagnose')
+  showStage('diagnose')
+  await diagnoseAgent()
+  checkInButton.disabled = false
 })
 
-workspaceTabs.forEach((tab, index) => {
-  tab.addEventListener('click', () => switchWorkspace(tab.dataset.view))
-  tab.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    event.preventDefault()
-    const direction = event.key === 'ArrowRight' ? 1 : -1
-    const next = workspaceTabs[(index + direction + workspaceTabs.length) % workspaceTabs.length]
-    switchWorkspace(next.dataset.view)
-    next.focus()
+seeFileButton.addEventListener('click', () => {
+  showStage('evidence')
+})
+
+fileChartButton.addEventListener('click', () => {
+  fileCurrentChart()
+  unlock('folder')
+  unlock('ask')
+  showStage('folder')
+})
+
+askButton.addEventListener('click', () => {
+  showStage('ask')
+  consultText.focus()
+})
+
+stepButtons.forEach((button) => {
+  button.addEventListener('click', () => {
+    if (!unlocked.has(button.dataset.step)) return
+    showStage(button.dataset.step)
   })
 })
 
-cancelReply.addEventListener('click', clearReplyTarget)
-
-messageForm.addEventListener('submit', async (event) => {
+consultForm.addEventListener('submit', async (event) => {
   event.preventDefault()
-  const submitButton = messageForm.querySelector('button[type="submit"]')
+  if (!currentTrace) return
+
+  const question = consultText.value.trim()
+  if (question === '') return
+
+  const submitButton = consultForm.querySelector('button[type="submit"]')
   submitButton.disabled = true
-  composerStatus.textContent = 'Sending update…'
+  composerStatus.textContent = 'The care team is reading the medical file…'
+
+  chatMessages.push({ agent: 'You', role: 'Question', kind: 'question', text: question })
+  renderChat()
+  consultText.value = ''
 
   try {
-    const response = await fetch('/api/room/messages', {
+    const response = await fetch('/api/consult', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        agent: agentName.value,
-        text: messageText.value,
-        kind: messageKind.value,
-        replyTo,
-      }),
+      body: JSON.stringify({ question, fixture: currentTrace.fixture }),
     })
     const payload = await response.json()
-    if (!response.ok) throw new Error(payload.error?.message ?? 'Message could not be sent.')
+    if (!response.ok) throw new Error(payload.error?.message ?? 'The agents could not answer.')
 
-    messageText.value = ''
-    clearReplyTarget()
-    composerStatus.textContent = 'Sent to every agent in the room.'
-    await loadRoomMessages()
+    chatMessages.push({
+      agent: payload.agent ?? 'Lucid clinician',
+      role: payload.source === 'openai' ? 'Clinician' : 'Chart nurse',
+      kind: 'message',
+      text: payload.reply,
+    })
+    renderChat()
+    composerStatus.textContent =
+      payload.source === 'openai'
+        ? 'Answered from the filed chart with OpenAI.'
+        : 'Answered from the filed medical file.'
   } catch (error) {
     console.error(error)
-    composerStatus.textContent = error instanceof Error ? error.message : 'Message could not be sent.'
+    composerStatus.textContent = error instanceof Error ? error.message : 'The agents could not answer.'
   } finally {
     submitButton.disabled = false
   }
 })
 
-const pageUrl = new URL(window.location.href)
-const requestedFixture = pageUrl.searchParams.get('fixture')
-switchWorkspace(pageUrl.searchParams.get('view') === 'room' ? 'room' : 'trace', false)
-void loadTrace(requestedFixture === 'healthy' ? 'healthy' : 'looping')
-void loadRoomMessages(true)
-window.setInterval(() => void loadRoomMessages(), 2_000)
+renderFolder()
+showStage('checkin')

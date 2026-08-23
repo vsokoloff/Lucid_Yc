@@ -1737,6 +1737,254 @@ a:focus-visible {
   }
 }
 
+.visit-path {
+  padding: 0 32px;
+  background: var(--chart-blue);
+  border-bottom: 1px solid #0d2b3d;
+}
+
+.visit-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.visit-steps li {
+  flex: 1 1 9rem;
+}
+
+.visit-step {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 16px;
+  color: rgb(255 255 255 / 62%);
+  background: transparent;
+  border: 0;
+  border-right: 1px solid rgb(255 255 255 / 12%);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.visit-step:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.visit-step.is-current,
+.visit-step.is-done {
+  color: white;
+}
+
+.visit-step.is-current {
+  background: rgb(255 255 255 / 10%);
+}
+
+.visit-step__num {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  color: var(--chart-blue);
+  background: var(--evidence);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+}
+
+.visit-step:disabled .visit-step__num {
+  color: white;
+  background: rgb(255 255 255 / 16%);
+}
+
+.visit-stage {
+  padding: 32px;
+}
+
+.visit-stage--chat {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.4fr);
+  gap: 0;
+  padding: 0;
+  min-height: 640px;
+}
+
+.agent-card,
+.exam-status,
+.folder-notice,
+.chat-context {
+  padding: 28px;
+  background: var(--white-chart);
+  border: 1px solid var(--rule);
+}
+
+.agent-card {
+  max-width: 720px;
+}
+
+.agent-card h2,
+.exam-status h2,
+.folder-notice h2,
+.chat-context h2 {
+  margin: 0 0 8px;
+  color: var(--chart-blue);
+  font-family: var(--serif);
+  font-size: 2.1rem;
+  font-weight: 500;
+}
+
+.agent-card__identity {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin: 18px 0 22px;
+}
+
+.agent-avatar {
+  display: inline-grid;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  color: white;
+  background: var(--chart-blue);
+  border-radius: 50%;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+}
+
+.agent-card__facts,
+.chat-context__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 22px;
+}
+
+.agent-card__facts dt,
+.chat-context__facts dt {
+  color: var(--slate);
+  font-family: var(--mono);
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.agent-card__facts dd,
+.chat-context__facts dd {
+  margin: 6px 0 0;
+  font-weight: 700;
+}
+
+.visit-copy {
+  max-width: 42rem;
+  margin: 0 0 24px;
+  color: var(--slate);
+  line-height: 1.6;
+}
+
+.primary-action,
+.send-message {
+  min-height: 48px;
+}
+
+.primary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 22px;
+  color: white;
+  background: var(--chart-blue);
+  border: 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.primary-action:hover {
+  background: #102c3e;
+}
+
+.exam-layout,
+.file-layout,
+.folder-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+  gap: 24px;
+}
+
+.stage-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+
+.folder-list {
+  margin: 0;
+  padding: 0 8px 16px;
+  list-style: none;
+}
+
+.folder-chart,
+.folder-empty {
+  padding: 16px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.folder-chart {
+  display: grid;
+  gap: 4px;
+}
+
+.folder-chart strong {
+  font-family: var(--serif);
+  font-size: 1.15rem;
+}
+
+.folder-chart span,
+.folder-chart small,
+.folder-empty {
+  color: var(--slate);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.chat-context {
+  border-right: 1px solid var(--rule);
+}
+
+.diagnosis-chat {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 640px;
+  background: var(--white-chart);
+}
+
+@media (max-width: 900px) {
+  .visit-stage {
+    padding: 22px;
+  }
+
+  .visit-stage--chat,
+  .exam-layout,
+  .file-layout,
+  .folder-layout,
+  .agent-card__facts,
+  .chat-context__facts {
+    grid-template-columns: 1fr;
+  }
+
+  .chat-context {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
